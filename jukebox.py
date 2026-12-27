@@ -1,0 +1,525 @@
+#!/usr/bin/env python3
+"""Looks after My jukebox, inside its GitHub repository.
+
+  python3 jukebox.py new      newest songs from the living favourites   -> new.json
+  python3 jukebox.py excel    the whole library as a workbook           -> My jukebox library.xlsx
+  python3 jukebox.py links    YouTube videos that are gone              -> links.json
+  python3 jukebox.py save "message"   commits whatever changed
+
+Only names and links are kept. Needs nothing but Python.
+If a file called "My jukebox backup.json" is next to data.json, songs added on the phone are counted too.
+"""
+import collections, concurrent.futures, datetime, json, math, os, pathlib, re, subprocess, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
+from xml.sax.saxutils import escape
+
+ITUNES = os.environ.get('ITUNES_API', 'https://itunes.apple.com/search')
+DEEZER = os.environ.get('DEEZER_API', 'https://api.deezer.com')
+OEMBED = os.environ.get('YT_OEMBED', 'https://www.youtube.com/oembed')
+THUMB = os.environ.get('YT_THUMB', 'https://i.ytimg.com/vi/')
+YTAPI = os.environ.get('YT_API', 'https://www.googleapis.com/youtube/v3/search')
+YTKEY = os.environ.get('YOUTUBE_KEY', '').strip()
+QUICK = float(os.environ.get('QUICK', '1'))          # tests set this to 0, so nothing waits
+EVENT = os.environ.get('GITHUB_EVENT_NAME', '')
+AGENT = 'MyJukebox/1.0 (https://github.com/%s) python-urllib' % os.environ.get('GITHUB_REPOSITORY', 'my-jukebox')
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+HERE = pathlib.Path(__file__).resolve().parent
+EXCEL = 'My jukebox library.xlsx'
+MOODS = ['Calm', 'Romance', 'Heartbreak', 'Life and hope', 'Light and happy', 'Dance', 'Energy', 'Sufi and Kabir', 'Ghazal', 'Classical', 'Devotional', 'Folk and festival', 'Home and childhood', 'Patriotic', 'Instrumental', 'Poetry']
+
+
+# ---------- small things the app does the same way ----------
+def fold(s):
+    return re.sub('[\u0300-\u036f]', '', unicodedata.normalize('NFKD', str(s or ''))).lower()
+
+
+def akey(n):
+    n = re.sub(r"['’]", '', re.sub(r'[.&-]', ' ', fold(n)))
+    n = re.sub(r'\b(ustad|pandit|pt|shri|smt|dr|late)\b', ' ', n, flags=re.A)
+    n = re.sub(r'\s+', ' ', re.sub('[^a-z0-9\u0900-\u097f ]+', ' ', n)).strip()
+    n = 'kk' if n == 'k k' else n.replace('a r rahman', 'ar rahman', 1).replace('r d burman', 'rd burman', 1).replace('s d burman', 'sd burman', 1)
+    n = n.replace(' ', '')
+    for a, b in (('ee', 'i'), ('oo', 'u'), ('aa', 'a'), ('th', 't'), ('dh', 'd'), ('sh', 's'), ('bh', 'b'), ('kh', 'k'), ('gh', 'g'), ('ph', 'f'), ('w', 'v'), ('y', 'i'), ('z', 'j'), ('q', 'k')):
+        n = n.replace(a, b)
+    return re.sub(r'(.)\1+', r'\1', n)
+
+
+names = lambda a: [x.strip() for x in str(a or '').split(',') if x.strip()]
+lead = lambda a: (names(a) or [''])[0]
+short = lambda t: re.sub(r'\s*[\(\[].*?[\)\]]', '', str(t)).strip() or str(t)
+bare = lambda t: re.sub(r'\s+-\s+(EP|Single)\b.*$', '', re.sub(r'\s*[\(\[].*$', '', str(t or '')), flags=re.I).strip()
+now = lambda: datetime.datetime.now(datetime.timezone.utc)
+
+
+def read(name, other=None):
+    try:
+        return json.loads((HERE / name).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return other
+
+
+def write(name, j):
+    (HERE / name).write_text(json.dumps(j, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+
+
+def tell(line):
+    print(line, flush=True)
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+            f.write(line + '\n\n')
+
+
+def age(j):
+    """days since a file was written"""
+    try:
+        return (now() - datetime.datetime.fromisoformat(j['at'])).total_seconds() / 86400
+    except (KeyError, TypeError, ValueError):
+        return 999
+
+
+# ---------- the library, the way the app puts it together ----------
+def load():
+    d = read('data.json')
+    if not d:
+        sys.exit('data.json is not here, or it is broken. Upload it next to jukebox.py.')
+    return d
+
+
+def library(d):
+    N, F = d['credits']['n'], d['folders']
+    cred = {r[0]: r for r in d['credits']['s']}
+    path = {}
+
+    def fpath(i):
+        if i not in path:
+            path[i] = (fpath(F[i][1]) + ' > ' if F[i][1] >= 0 else '') + F[i][0]
+        return path[i]
+    pool = {x[0]: (N[x[7]] or '', [N[i] for i in x[8] if N[i]], x[4]) for x in d['hindi']}
+    world = {x[0]: x for x in d['atlas']['s']}
+    spot = {x[0]: x[9] for x in d['older']}
+    for p in d['paths']:
+        for x in p[3]:
+            spot.setdefault(x[0], x[11])
+    for i, x in world.items():
+        spot.setdefault(i, x[6])
+    keep = read('My jukebox backup.json') or {}
+    srv = keep.get('saved') or {} if keep.get('jukebox') else {}
+    flat = lambda c: {i: v for k in sorted(srv.get(c) or {}) for i, v in ((srv[c][k] or {}).get('items') or {}).items()}
+    picks = flat('picks') if srv else {i: v for k in sorted(d['mine']['picks']) for i, v in d['mine']['picks'][k]['items'].items()}
+    picks = {i: p for i, p in picks.items() if isinstance(p, dict)}
+    skips, moves, notes, words = ({i: v for i, v in flat(c).items() if v} for c in ('skips', 'moves', 'notes', 'words'))
+    auto, check, dead = (read('lyricists.json') or {}).get('by', {}), set(d.get('check', [])), (read('links.json') or {}).get('dead', {})
+    nol = set(d.get('nolyr', []))
+    known = {}
+    for n in N:
+        known.setdefault(akey(n), n)
+    out = []
+
+    def put(i, t, a, f, y, where, m, v, sp, at=0, x=0, own=None):
+        if own:
+            ly, mu, cy = own
+        elif i in cred:
+            r = cred[i]
+            ly, mu, cy = N[r[2]] or '', [N[k] for k in r[4:] if N[k]], r[3]
+        else:
+            ly, mu, cy = '', [], 0
+        if (not ly or i in check) and i in auto:
+            ly = known.get(akey(auto[i][0]), auto[i][0])
+        ly = words.get(i) or ly
+        st = notes.get(i) or {}
+        v = dead.get(v, v) if v else ''
+        out.append(dict(id=i, t=t, a=a or '', f=f or '', y=y or cy or 0, ly=ly or ('Instrumental' if i in nol else ''), mu=mu, p=moves.get(i) or where, m=m, v=v, sp=sp or '', at=at, x=x, s=st.get('s') or 0, n=st.get('n') or ''))
+    for x in d['library']:
+        put(x[0], x[1], x[2], x[3], 0, fpath(x[4]), x[5], x[8], x[9])
+    S, had = d.get('starter') or {'p': [], 's': []}, {akey(short(p.get('t', ''))) + '|' + akey(lead(p.get('a'))) for p in picks.values()}
+    for r in S['s']:
+        if r[0] in picks or r[0] in skips or akey(short(r[1])) + '|' + akey(lead(r[2])) in had:
+            continue
+        w = world.get(r[0]) or ['', '', '', 0, '', '', '']
+        put(r[0], r[1], r[2], r[3], r[4] or w[3], S['p'][r[5]], r[6], r[7] or w[5], r[8] or w[6], 0, 1, (N[r[9]] or '', [], r[4]))
+    for i, p in picks.items():
+        own = (p['l'], [], p.get('y') or 0) if p.get('l') else pool.get(i)
+        put(i, str(p.get('t') or ''), p.get('a'), p.get('f'), p.get('y'), p.get('p') or 'Artists > #Singles', p.get('m', -1), p.get('v'), p.get('s') or spot.get(i), p.get('at') or 0, 0, own)
+    return out
+
+
+# ---------- asking the web ----------
+class Gone(Exception):
+    pass
+
+
+def ask(url, params=None, wait=0, tries=3, raw=False):
+    if params:
+        url += ('&' if '?' in url else '?') + urllib.parse.urlencode(params)
+    for k in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': AGENT}), timeout=30) as r:
+                b = r.read()
+                return r.status if raw else json.loads(b)
+        except urllib.error.HTTPError as e:
+            if raw and e.code not in (429, 500, 502, 503, 504):
+                return e.code
+            if e.code in (403, 429, 500, 502, 503, 504) and k < tries - 1:
+                time.sleep(QUICK * (wait or 5) * (k + 1))
+                continue
+            if raw:
+                return e.code
+            raise Gone('%s from %s' % (e.code, urllib.parse.urlparse(url).netloc))
+        except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError):
+            if k < tries - 1:
+                time.sleep(QUICK * 3 * (k + 1))
+    if raw:
+        return 0
+    raise Gone('no answer from ' + urllib.parse.urlparse(url).netloc)
+
+
+# ---------- 1. new songs ----------
+NOTNEW = re.compile(r"remix|lo-?fi|slowed|reverb|\blive\b|karaoke|instrumental|cover\b|tribute|best of|greatest|hits\b|collection|jukebox|mash-?up|unplugged|medley|sped up|8d|ringtone|dialogue|commentary|anniversary|remaster|reprise|dj |edition|\bmix\b|trending|top \d|nonstop|non-stop|evergreen|golden|classics|essential", re.I)
+
+
+def loved(d, mine, many=70):
+    """the living people kept most, lyricists first, with the year of the latest song kept"""
+    gone = {akey(n) for n in d.get('gone', [])}
+    poets = {p[0]: p for p in d['poets']['p']}
+    for x in d['days']:
+        if x[5]:
+            gone |= {akey(n) for n in [x[1], *(x[6] or [])] if n}
+            if x[0] in poets:
+                gone |= {akey(poets[x[0]][1]), akey(d['credits']['n'][poets[x[0]][13]])}
+    for p in d['poets']['p']:
+        if re.search(r'-\d{4}$|to \d{4}', p[3] or ''):
+            gone |= {akey(p[1]), akey(d['credits']['n'][p[13]])}
+    for n, x in d.get('ten', {}).items():
+        if re.match(r'^\d{3,4}-\d{4}$', x[0] or ''):
+            gone.add(akey(n))
+    o, year = {}, datetime.date.today().year
+    for s in mine:
+        if s['x']:
+            continue
+        k = 4 if s['s'] >= 4 else 1
+        for n, r in [(s['ly'], 'l')] + [(n, 's') for n in names(s['a'])[:3]] + [(n, 'm') for n in s['mu'][:2]]:
+            if len(n) < 3 or n in ('Traditional', 'Instrumental') or akey(n) in gone:
+                continue
+            e = o.setdefault((r, akey(n)), dict(n=n, r=r, c=0, w=0, y=0))
+            e['c'] += 1
+            e['w'] += k
+            if e['y'] < s['y'] <= year:
+                e['y'] = s['y']
+    best = {}
+    for (r, k), e in o.items():
+        if not e['y'] or e['c'] < (10 if r == 'l' else 14):
+            continue
+        e['v'] = math.sqrt(e['w']) * (2.2 if r == 'l' else .8 if r == 'm' else 1) * (1.25 if e['y'] >= 2015 else 1)
+        b = best.get(k)
+        y = max(e['y'], b['y'] if b else 0)
+        best[k] = e if not b or b['v'] < e['v'] else b
+        best[k]['y'] = y
+    return sorted(best.values(), key=lambda e: -e['v'])[:many]
+
+
+def known_songs(d, mine):
+    """the first year each title is known from, and who sang it"""
+    m = {}
+
+    def see(t, y, a):
+        k, y = akey(short(t)), y or 0
+        if k not in m or y and (y < m[k][0] or not m[k][0]):
+            m[k] = (y, {akey(n) for n in names(a)})
+    for s in mine:
+        see(s['t'], s['y'], s['a'])
+    for q in ('older', 'since', 'hindi'):
+        for x in d[q]:
+            see(x[1], x[4], x[2])
+    for f in (read('albums.json') or {}).values():
+        for z in f or []:
+            for s in (z[4] if z else []):
+                see(s[0], z[1], s[1])
+    return m
+
+
+def fits(t, a, album, date, e, K, got):
+    """is this really a new song, and not an old one in a new sleeve?"""
+    y, q = int(date[:4] or 0), akey(short(t))
+    if not t or not a or not q or y < e['y'] or date > now().astimezone(IST).date().isoformat() or q in got or NOTNEW.search(t + ' ' + album):
+        return False
+    if e['r'] == 's' and akey(e['n']) not in {akey(z) for z in names(a)}:
+        return False
+    k = K.get(q)
+    if k and k[0] and k[0] < y - 1 and (len(q) > 12 or k[1] & {akey(z) for z in names(a)}):
+        return False
+    got.add(q)
+    return True
+
+
+def from_itunes(e, K):
+    j = ask(ITUNES, {'term': e['n'].replace(' - ', ' '), 'country': 'IN', 'media': 'music', 'entity': 'song', 'attribute': 'artistTerm' if e['r'] == 's' else 'composerTerm', 'limit': 200}, wait=25)
+    got, l = set(), []
+    for r in sorted(j.get('results', []), key=lambda r: str(r.get('releaseDate'))):
+        t, a, al, dt = str(r.get('trackName') or ''), str(r.get('artistName') or '').replace(' & ', ', '), str(r.get('collectionName') or ''), str(r.get('releaseDate') or '')[:10]
+        if fits(t, a, al, dt, e, K, got):
+            f = bare(al)
+            l.append([t[:110], a[:140], '' if f == bare(t) else f[:80], dt, r.get('primaryGenreName') or ''])
+    return l
+
+
+def from_deezer(e, K):
+    """only knows who sang or composed, so it cannot help with lyricists"""
+    if e['r'] == 'l':
+        raise Gone('no other place to ask about a lyricist')
+    hit = next((r for r in ask(DEEZER + '/search/artist', {'q': e['n'], 'limit': 6}).get('data', []) if akey(r.get('name')) == akey(e['n'])), None)
+    if not hit:
+        return []
+    got, l = set(), []
+    al = [x for x in ask('%s/artist/%d/albums' % (DEEZER, hit['id']), {'limit': 100}).get('data', []) if str(x.get('release_date') or '')[:4] >= str(e['y'])]
+    for x in sorted(al, key=lambda x: x['release_date'], reverse=True)[:8]:
+        for r in ask('%s/album/%d/tracks' % (DEEZER, x['id']), {'limit': 40}).get('data', []):
+            a = (r.get('artist') or {}).get('name') or e['n']
+            if e['r'] == 'm' or akey(a) == akey(e['n']):
+                if fits(str(r.get('title') or ''), a, str(x.get('title') or ''), x['release_date'], e, K, got):
+                    l.append([r['title'][:110], a[:140], '' if bare(x['title']) == bare(r['title']) else bare(x['title'])[:80], x['release_date'], ''])
+        time.sleep(QUICK * .3)
+    return l
+
+
+def new_songs():
+    old = read('new.json') or {}
+    if EVENT == 'push' and age(old) < 5:
+        return tell('New songs: looked up %d days ago, so left for the weekly run.' % age(old))
+    d = load()
+    mine = library(d)
+    L, K = loved(d, mine), known_songs(d, mine)
+    before = {(e['r'], akey(e['n'])): e for e in old.get('by', [])}
+    seen = {akey(x[0]) + akey(x[1]) for e in old.get('by', []) for x in e['l']}
+    print('%d songs, asking about %d people' % (len(mine), len(L)), flush=True)
+    out, down, fail = [], 0, 0
+    for e in L:
+        key, l = (e['r'], akey(e['n'])), None
+        for ask1 in ((from_itunes, from_deezer) if down < 3 else (from_deezer,)):
+            try:
+                l = ask1(e, K)
+                down = 0 if ask1 is from_itunes else down
+                break
+            except Gone as x:
+                down += ask1 is from_itunes
+                print('  %s: %s' % (e['n'], x), flush=True)
+        if l is None:
+            fail += 1
+            if key in before:
+                out.append(before[key])
+        else:
+            out.append(dict(r=e['r'], n=e['n'], y=e['y'], at=int(time.time() * 1000), l=sorted(l, key=lambda x: x[3], reverse=True)[:14]))
+            print('%s, since %d: %d' % (e['n'], e['y'], len(l)), flush=True)
+        time.sleep(QUICK * 3.2)
+    if fail and fail == len(L):
+        return tell('New songs: nobody answered today. The old list stays as it is.')
+    write('new.json', {'v': 1, 'at': now().isoformat(timespec='seconds'), 'by': out})
+    new = [(x, e) for e in out for x in e['l'] if akey(x[0]) + akey(x[1]) not in seen]
+    tell('**New songs:** %d from %d people%s.%s' % (sum(len(e['l']) for e in out), sum(1 for e in out if e['l']), ', %d of them not on the last list' % len(new) if before else '', ' %d people could not be looked up.' % fail if fail else ''))
+    for x, e in sorted(new, key=lambda z: z[0][3], reverse=True)[:15]:
+        tell('- %s, %s (%s)' % (x[0], x[1], x[3]))
+
+
+# ---------- 2. the workbook ----------
+def excel():
+    d = load()
+    mine = library(d)
+    clean = lambda v: escape(re.sub('[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]', '', str(v)), {'"': '&quot;'})
+
+    def cell(v, st=0):
+        if v == '' or v is None:
+            return '<c/>'
+        if isinstance(v, tuple):
+            return '<c s="3" t="str"><f>HYPERLINK("%s","Open")</f><v>Open</v></c>' % clean(v[0]) if v[0] else '<c/>'
+        if isinstance(v, datetime.date):
+            return '<c s="2"><v>%d</v></c>' % (v - datetime.date(1899, 12, 30)).days
+        if isinstance(v, (int, float)):
+            return '<c s="%d"><v>%s</v></c>' % (st, v)
+        return '<c s="%d" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>' % (st, clean(v))
+
+    def sheet(head, wide, rows):
+        end = chr(64 + len(head)) + str(len(rows) + 1)
+        return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'
+                + ''.join('<col min="%d" max="%d" width="%d" customWidth="1"/>' % (i + 1, i + 1, w) for i, w in enumerate(wide)) + '</cols><sheetData><row>' + ''.join(cell(h, 1) for h in head) + '</row>'
+                + ''.join('<row>' + ''.join(cell(c) for c in r) + '</row>' for r in rows) + '</sheetData><autoFilter ref="A1:%s"/></worksheet>' % end)
+
+    def line(s):
+        at = datetime.datetime.fromtimestamp(s['at'] / 1000, IST).date() if s['at'] else ''
+        return [short(s['t']), s['a'], s['f'], s['y'] or '', s['ly'], ', '.join(s['mu']), s['p'], MOODS[s['m']] if isinstance(s['m'], int) and 0 <= s['m'] < 16 else '', s['s'] or '', s['n'], at,
+                ('https://open.spotify.com/track/' + s['sp'],) if s['sp'] else '', ('https://www.youtube.com/watch?v=' + s['v'],) if s['v'] else '']
+    H, W = ['Song', 'Singer', 'Album or film', 'Year', 'Words by', 'Music by', 'Folder', 'Mood', 'Stars', 'Note', 'Added on', 'Spotify', 'YouTube'], [34, 34, 28, 8, 22, 26, 48, 16, 8, 28, 13, 10, 10]
+    order = sorted(mine, key=lambda s: (s['p'], fold(s['t']), s['id']))
+    ly = collections.Counter(s['ly'] for s in mine if s['ly'] and s['ly'] not in ('Traditional', 'Instrumental'))
+    tabs = [('Library', sheet(H, W, [line(s) for s in order])), ('Added by you', sheet(H, W, [line(s) for s in sorted((s for s in mine if s['at']), key=lambda s: (-s['at'], s['id']))])),
+            ('Folders', sheet(['Folder', 'Songs'], [70, 10], sorted(collections.Counter(s['p'] for s in mine).items()))), ('Lyricists', sheet(['Lyricist', 'Songs'], [34, 10], sorted(ly.items(), key=lambda x: (-x[1], x[0])))),
+            ('Well known, added', sheet(H, W, [line(s) for s in order if s['x']]))]
+    O = 'http://schemas.openxmlformats.org/'
+    top = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    files = [('[Content_Types].xml', top + '<Types xmlns="%spackage/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>%s</Types>' % (O, ''.join('<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' % (i + 1) for i in range(len(tabs))))),
+             ('_rels/.rels', top + '<Relationships xmlns="%spackage/2006/relationships"><Relationship Id="rId1" Type="%sofficeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' % (O, O)),
+             ('xl/workbook.xml', top + '<workbook xmlns="%sspreadsheetml/2006/main" xmlns:r="%sofficeDocument/2006/relationships"><sheets>%s</sheets></workbook>' % (O, O, ''.join('<sheet name="%s" sheetId="%d" r:id="rId%d"/>' % (n, i + 1, i + 1) for i, (n, _) in enumerate(tabs)))),
+             ('xl/_rels/workbook.xml.rels', top + '<Relationships xmlns="%spackage/2006/relationships">%s<Relationship Id="rId99" Type="%sofficeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' % (O, ''.join('<Relationship Id="rId%d" Type="%sofficeDocument/2006/relationships/worksheet" Target="worksheets/sheet%d.xml"/>' % (i + 1, O, i + 1) for i in range(len(tabs))), O)),
+             ('xl/styles.xml', top + '<styleSheet xmlns="%sspreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="d mmm yyyy"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><u/><sz val="11"/><color rgb="FF0563C1"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF24102E"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' % O)]
+    files += [('xl/worksheets/sheet%d.xml' % (i + 1), x) for i, (_, x) in enumerate(tabs)]
+    with zipfile.ZipFile(HERE / EXCEL, 'w', zipfile.ZIP_DEFLATED) as z:
+        for n, x in files:                      # one fixed date, so an unchanged library gives an unchanged file
+            i = zipfile.ZipInfo(n, (2026, 1, 1, 0, 0, 0))
+            i.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(i, x.encode('utf-8'))
+    tell('**Excel:** %d songs, %d lyricists, %d songs still without one.' % (len(mine), len(ly), sum(1 for s in mine if not s['ly'])))
+
+
+# ---------- 3. videos that are gone ----------
+VID = re.compile(r'^[\w-]{11}$')
+SPOILT = re.compile(r'cover|karaoke|remix|status|lo-?fi|slowed|reverb|reaction|instrumental|mash-?up|8d|ringtone|teaser|trailer|tutorial|lesson|jukebox|nightcore', re.I)
+
+
+def videos(d):
+    """{video: (song, singers, film)}, the ones in lists before the ones inside albums"""
+    o = {}
+
+    def add(v, t, a, f=''):
+        if isinstance(v, str) and VID.match(v):
+            o.setdefault(v, (t, a or '', f or ''))
+    for p in d['mine']['picks'].values():
+        for x in p['items'].values():
+            add(x.get('v'), x['t'], x.get('a'), x.get('f'))
+    for x in d['library']:
+        add(x[8], x[1], x[2], x[3])
+    for r in (d.get('starter') or {'s': []})['s']:
+        add(r[7], r[1], r[2], r[3])
+    for q, i in (('older', 8), ('since', 8), ('hindi', 5)):
+        for x in d[q]:
+            add(x[i], x[1], x[2], x[3])
+    for x in d['atlas']['s']:
+        add(x[5], x[1], x[2])
+        add(x[7], x[1], x[2])
+    for p in d['paths']:
+        for x in p[3]:
+            add(x[10], x[4], x[5], x[6])
+    for f in (read('albums.json') or {}).values():
+        for z in f or []:
+            for s in (z[4] if z else []):
+                add(s[2], s[0], s[1], z[0])
+    return o
+
+
+def state(v):
+    """yes, no, or None when YouTube did not say"""
+    c = ask(OEMBED, {'url': 'https://www.youtube.com/watch?v=' + v, 'format': 'json'}, wait=20, raw=True)
+    if c in (200, 401):          # 401: it plays on YouTube, only not inside other pages
+        return 'yes'
+    if c in (400, 404):
+        return 'no'
+    if c == 403:                 # private, or YouTube is refusing us: the still picture settles it
+        return 'no' if ask(THUMB + v + '/mqdefault.jpg', raw=True) == 404 else None
+    return None
+
+
+def another(song, V, dead, spare):
+    """another video of the same song: first from this library, then from YouTube if there is a key"""
+    t, a, f = song
+    k, who = akey(short(t)), {akey(n) for n in names(a)}
+    for v in spare.get(k, []):
+        if v not in dead and who & {akey(n) for n in names(V[v][1])} and state(v) == 'yes':
+            return v
+    if not YTKEY or another.asked >= 90 or not k:
+        return ''
+    another.asked += 1
+    try:
+        j = ask(YTAPI, {'part': 'snippet', 'type': 'video', 'videoEmbeddable': 'true', 'maxResults': 8, 'regionCode': 'IN', 'q': ' '.join(x for x in (short(t), lead(a), bare(f), 'song') if x), 'key': YTKEY}, tries=2)
+    except Gone as x:
+        print('  YouTube search stopped: %s' % x)
+        another.asked = 999
+        return ''
+    for r in j.get('items', []):
+        n = (r.get('snippet') or {})
+        title = str(n.get('title') or '')
+        about = akey(title + ' ' + str(n.get('channelTitle') or '') + ' ' + str(n.get('description') or ''))
+        if k in akey(title) and not SPOILT.search(title) and (not who or any(w and w in about for w in who) or f and akey(bare(f)) in about):
+            return r['id']['videoId']
+    return ''
+
+
+another.asked = 0
+
+
+def links():
+    old = read('links.json') or {}
+    if EVENT == 'push' and age(old) < 5:
+        return tell('Links: checked %d days ago, so left for the weekly run.' % age(old))
+    d = load()
+    V = videos(d)
+    if state('dQw4w9WgXcQ') != 'yes' or state('AAAAAAAAAAA') != 'no':
+        return tell('**Links:** YouTube is not giving clear answers today, so nothing was changed.')
+    dead = dict(old.get('dead', {}))
+    # everything the first time, then a quarter each week, so each link is seen once a month
+    week = now().isocalendar()[1] % 4
+    turn = [v for i, v in enumerate(V) if v not in dead and (not old or sum(map(ord, v)) % 4 == week)]
+    print('%d videos in all, %d to check now' % (len(V), len(turn)), flush=True)
+    stop, got, lock = time.time() + 60 * float(os.environ.get('MINUTES', '150')), {}, threading.Lock()
+
+    def one(v):
+        if time.time() > stop or one.quiet > 40:
+            return
+        s = state(v)
+        time.sleep(QUICK * .5)
+        with lock:
+            one.quiet = one.quiet + 1 if s is None else 0
+            got[v] = s
+            if len(got) % 1000 == 0:
+                print('  %d checked, %d gone' % (len(got), sum(1 for x in got.values() if x == 'no')), flush=True)
+    one.quiet = 0
+    with concurrent.futures.ThreadPoolExecutor(4) as ex:
+        list(ex.map(one, turn))
+    first = [v for v, s in got.items() if s == 'no']
+    if len(got) > 100 and len(first) > len(got) * .4:
+        return tell('**Links:** YouTube called %d of %d videos gone, which cannot be right. Nothing was changed.' % (len(first), len(got)))
+    time.sleep(QUICK * 20)
+    lost = [v for v in first if state(v) == 'no']           # asked twice before a link is given up
+    spare = collections.defaultdict(list)
+    for v, (t, _, _) in V.items():
+        spare[akey(short(t))].append(v)
+    for v in lost:
+        dead[v] = ''
+    back = [v for v in list(dead) if v in V and v not in lost and state(v) == 'yes']
+    for v in back:
+        del dead[v]
+    for v in [v for v in dead if v in V and (not dead[v] or state(dead[v]) == 'no')]:
+        dead[v] = another(V[v], V, dead, spare)
+    dead = {v: n for v, n in dead.items() if v in V}
+    write('links.json', {'v': 1, 'at': now().isoformat(timespec='seconds'), 'checked': len(got), 'videos': len(V), 'dead': dead})
+    n = sum(1 for x in dead.values() if x)
+    tell('**Links:** %d videos checked, %d newly gone. In all %d are gone: %d replaced, %d now open a search instead.' % (len(got), len(lost), len(dead), n, len(dead) - n))
+    if len(got) < len(turn):
+        tell('YouTube slowed us down, so %d were left for another week.' % (len(turn) - len(got)))
+
+
+# ---------- saving ----------
+def save(message):
+    git = lambda *a, ok=True: subprocess.run(['git', *a], cwd=HERE, check=ok, capture_output=True, text=True)
+    git('config', 'user.name', 'My jukebox')
+    git('config', 'user.email', 'actions@users.noreply.github.com')
+    for f in ('new.json', 'links.json', EXCEL):
+        if (HERE / f).exists():
+            git('add', '--', f)
+    if git('diff', '--cached', '--quiet', ok=False).returncode == 0:
+        return print('Nothing new to save')
+    git('commit', '-m', message)
+    for k in range(4):
+        if git('push', ok=False).returncode == 0:
+            return print('Saved: ' + message)
+        time.sleep(QUICK * 3 * (k + 1))
+        r = git('pull', '--rebase', ok=False)
+        if r.returncode:
+            git('rebase', '--abort', ok=False)
+            print(r.stderr)
+    sys.exit('Could not save. The next run will try again.')
+
+
+if __name__ == '__main__':
+    todo = sys.argv[1] if len(sys.argv) > 1 else ''
+    if todo == 'save':
+        save(sys.argv[2] if len(sys.argv) > 2 else 'Jukebox updated')
+    elif todo in ('new', 'excel', 'links'):
+        {'new': new_songs, 'excel': excel, 'links': links}[todo]()
+    else:
+        sys.exit(__doc__)
