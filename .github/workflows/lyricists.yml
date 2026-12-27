@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
 
       - name: Look up who wrote each song
         run: python3 "$(find . -name lyricists.py -not -path './.git/*' | head -n 1)"
@@ -33,8 +35,12 @@ jobs:
           git add -- '*lyricists.json'
           if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
           git commit -m "Lyricists found"
-          git pull --rebase
-          git push
+          for i in 1 2 3 4; do
+            git pull --rebase -X theirs && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          exit 1
 
       - name: Refresh the website
         if: always()
