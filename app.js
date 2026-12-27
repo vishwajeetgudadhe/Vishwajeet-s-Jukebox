@@ -172,7 +172,10 @@ let LIB=[], OLD=[], SINCE=null, FACT={}, BASE=6520, ready={};
 /* from the atlas: kinds of music, countries, credits, poets, albums, versions, guides */
 let GEN=[], FAM=[], CC={}, N=[''], POOL=[], POETS=[], MORE=[], SHELF=[], WCL=[], VOX=[], GUIDE=new Map();
 const GID=new Map(), LG=new Map(), CRED=new Map(), PK=new Map(), VOF=new Map(), WOF=new Map(), ALB=new Map(), AN=new Map();
-const reg=s=>{const o=by.get(s.id);if(o)return o;by.set(s.id,s);return s};
+/* videos that are gone from YouTube, and what took their place; an empty name means open a search instead */
+const LINK=new Map(), fx=v=>v&&LINK.has(v)?LINK.get(v):v;
+const mend=s=>{if(LINK.size){if(s.v)s.v=fx(s.v);if(s.w)s.w=fx(s.w)}return s};
+const reg=s=>{const o=by.get(s.id);if(o)return o;by.set(s.id,mend(s));return s};
 const fold1=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 /* one key for the many spellings of a name */
 function akey(n){
@@ -260,7 +263,7 @@ function rebuild(){
   hist=m.history?.all?.plays?m.history.all:null;
   const st=m.state?.settings||{};if(ON[st.on])set.on=st.on;if(SVC.includes(st.svc))set.svc=st.svc;if(st.str>=1&&st.str<=5)set.str=Math.round(st.str);set.years=st.years&&typeof st.years==='object'?st.years:{};set.caught=st.caught?1:0;
 }
-const fromRec=(id,p)=>{const b=by.get(id);return {id,t:String(p.t||''),a:String(p.a||''),f:p.f?String(p.f):'',y:+p.y||0,m:Number.isInteger(p.m)?p.m:-1,th:Array.isArray(p.h)?p.h:[],g:Number.isInteger(p.g)?p.g:13,v:/^[\w-]{11}$/.test(p.v||'')?p.v:'',sp:/^[A-Za-z0-9]{22}$/.test(p.s||'')?p.s:b?.sp||'',fp:String(p.p||'Artists > #Singles'),...(p.l?{c:{...NONE,ly:String(p.l),y:+p.y||0}}:{})}};
+const fromRec=(id,p)=>{const b=by.get(id);return {id,t:String(p.t||''),a:String(p.a||''),f:p.f?String(p.f):'',y:+p.y||0,m:Number.isInteger(p.m)?p.m:-1,th:Array.isArray(p.h)?p.h:[],g:Number.isInteger(p.g)?p.g:13,v:/^[\w-]{11}$/.test(p.v||'')?fx(p.v):'',sp:/^[A-Za-z0-9]{22}$/.test(p.s||'')?p.s:b?.sp||'',fp:String(p.p||'Artists > #Singles'),...(p.l?{c:{...NONE,ly:String(p.l),y:+p.y||0}}:{})}};
 const sig=()=>[picks.size,skips.size,moves.size,later.size,set.on,set.svc,set.str,set.caught,hist?.plays||0,Object.keys(set.years).length,WORDS.size,[...picks.values()].reduce((n,p)=>n+(+p.at||0)+String(p.p).length,0),[...notes.values()].reduce((n,p)=>n+p.s*7+p.n.length+3,0)].join('|');
 function write(c,d,f,p){ops.push({c,d,f,p});put('jukebox.queue',ops);rebuild();flush()}
 const setting=p=>write('state','settings','',p);
@@ -1252,14 +1255,17 @@ function seek(where='explore'){
 const GONE=new Set(('Lata Mangeshkar,Asha Bhosle,Kishore Kumar,Mohammed Rafi,KK,Jagjit Singh,Mukesh,Manna Dey,Hemant Kumar,Hemanta Mukherjee,Mahendra Kapoor,Geeta Dutt,Talat Mahmood,Shamshad Begum,Noor Jehan,Suraiya,K.L. Saigal,Bhupinder Singh,Nusrat Fateh Ali Khan,Mehdi Hassan,Iqbal Bano,Farida Khanum,Nayyara Noor,Malika Pukhraj,Begum Akhtar,Rashid Khan,Ustad Rashid Khan,Wajid,Wajid Khan,Sajid-Wajid,S. P. Balasubrahmanyam,S.P. Balasubrahmanyam,Zubeen Garg,Pankaj Udhas,Bappi Lahiri,Aadesh Shrivastava,R.D. Burman,S.D. Burman,Rahul Dev Burman,Bhupen Hazarika,Sharda Sinha,Prabha Atre,Bhimsen Joshi,Pandit Jasraj,Kumar Gandharva,Kishori Amonkar,Zakir Hussain,Ustad Zakir Hussain,Shivkumar Sharma,Shiv Kumar Sharma,Hridaynath,Sulakshana Pandit,Vani Jairam,P. Jayachandran,Sandhya Mukherjee,Shyamal Mitra,Ravindra Jain,Khayyam,Naushad,Madan Mohan,Anand Bakshi,Majrooh Sultanpuri,Sahir Ludhianvi,Shakeel Badayuni,Kaifi Azmi,Shailendra,Hasrat Jaipuri,Rajendra Krishan,Raja Mehdi Ali Khan,Indeevar,Yogesh Gaud,Yogesh,Neeraj,Anjaan,Qamar Jalalabadi,Gulshan Bawra,Jan Nisar Akhtar,Nida Fazli,Naqsh Lyallpuri,Pradeep,Bharat Vyas,Prem Dhawan,S.H. Bihari,Shahryar,Kabir,Mirza Ghalib,Mir Taqi Mir,Faiz Ahmed Faiz,Ahmed Faraz,Nasir Kazmi,Parveen Shakir,Sudarshan Faakir,Qateel Shifai,Ibn-e-Insha,Hasrat Mohani,Fayyaz Hashmi,Bahadur Shah Zafar,Habib Jalib,Bashir Badr,Rahat Indori,Purnam Allahabadi,Meera Bai,Amir Khusrau,Bulleh Shah,Khwaja Ghulam Farid,Shah Abdul Latif,Shah Hussain,Shiv Kumar Batalvi,Suresh Bhat,G. D. Madgulkar,Mangesh Padgaonkar,Shanta Shelke,Kusumagraj,Sant Tukaram,Sant Dnyaneshwar,Rabindranath Tagore,Kazi Nazrul Islam,P.K. Mishra,Dev Kohli,Nusrat Badr,Leonard Cohen,Jacques Brel,Hafez,Rumi,Amjad Sabri,Sabri Brothers,Reshma,Surinder Kaur,Sidhu Moose Wala,Pran,Vinod Rathod Sr,Laxmikant,Shravan,Vaali,Kannadasan,Na. Muthukumar,Gireesh Puthenchery,Sirivennela Seetharama Sastry,Kabir Das,Suman Kalyanpur Sr,Usha Khanna Sr,Alam Lohar,Asa Singh Mastana,Surjit Bindrakhia,Prashant Tamang').split(',').map(akey));
 const NOTNEW=/remix|lo-?fi|slowed|reverb|\blive\b|karaoke|instrumental|cover\b|tribute|best of|greatest|hits\b|collection|jukebox|mash-?up|unplugged|medley|sped up|8d|ringtone|dialogue|commentary|anniversary|remaster|reprise|dj |edition|\bmix\b|trending|top \d|nonstop|non-stop|evergreen|golden|classics|essential/i;
 let newIn=get('jukebox.new',{}), newRun=null;
+/* what the weekly workflow found; the newer of the two lists is shown */
+let newWeek=new Map(), weekAt=0;
+const newFor=k=>{const a=newIn[k],b=newWeek.get(k);return a&&b?(a.at>b.at?a:b):a||b};
 /* who to look for: stars and songs kept, and a lyricist counts for more */
 function loved(){
   const o=new Map(),dead=n=>{const k=akey(n);return GONE.has(k)||PEOPLE.some(p=>p.dy&&p.keys.includes(k))||/^\d{3,4}-\d{4}$/.test(TENB[n]?.[0]||'')||/-\d{4}$|to \d{4}/.test(poet(n)?.yr||'')};
   const take=(n,role,s,y,k)=>{if(!n||n==='Traditional'||n.length<3)return;const q=role+akey(n);let x=o.get(q);if(!x)o.set(q,x={n,role,c:0,w:0,y:0});x.c++;x.w+=k;if(y>x.y&&y<=new Date().getFullYear())x.y=y};
   for(const s of mine){if(s.x)continue;const c=cr(s),y=+(s.y||c.y)||0,st=notes.get(s.id)?.s||0,k=st>=4?4:1;if(c.ly)take(c.ly,'l',s,y,k);for(const n of names(s.a).slice(0,3))take(n,'s',s,y,k);for(const m of c.mu.slice(0,2))take(m,'m',s,y,k)}
   const l=[...o.values()].filter(x=>x.y&&x.c>=(x.role==='l'?10:14)&&!dead(x.n)&&!/[-&].* |^Shankar - |^Sachin - /.test(x.role==='s'?'':'')),best=new Map();
-  for(const x of l){x.v=Math.sqrt(x.w)*(x.role==='l'?2.2:x.role==='m'?.8:1)*(x.y>=2015?1.25:1);const k=akey(x.n),b=best.get(k);if(!b||b.v<x.v)best.set(k,{...x,y:Math.max(x.y,b?.y||0)})}
-  return [...best.values()].sort((a,b)=>b.v-a.v).slice(0,40);
+  for(const x of l){x.v=Math.sqrt(x.w)*(x.role==='l'?2.2:x.role==='m'?.8:1)*(x.y>=2015?1.25:1);const k=akey(x.n),b=best.get(k);if(!b||b.v<x.v)best.set(k,{...x,y:Math.max(x.y,b?.y||0)});else b.y=Math.max(b.y,x.y)}
+  return [...best.values()].sort((a,b)=>b.v-a.v).slice(0,60);
 }
 const knownSong=()=>{const m=new Map();for(const s of by.values()){const k=akey(short(s.t)),y=+(s.y||cr(s).y)||0;if(!m.has(k)||y<m.get(k)[0]&&y)m.set(k,[y,names(s.a).map(akey)]);}return m};
 /* what this app already holds from after that year, for the first look and for when there is no net */
@@ -1269,7 +1275,7 @@ function newHere(x){
 }
 const newOf=x=>{
   const have=new Set(mine.map(s=>akey(short(s.t))+'|'+akey(lead(s)))),mt=new Set(mine.filter(s=>names(s.a).some(n=>akey(n)===akey(x.n))||akey(cr(s).ly||'')===akey(x.n)).map(s=>akey(short(s.t)))),seen2=new Set(),o=[];
-  const live1=(newIn[x.role+akey(x.n)]?.l||[]).map(r=>{const s=reg({id:hid(r[0]+'|'+r[1]),t:r[0],a:r[1],f:r[2],y:+r[3].slice(0,4),m:-1,th:[],g:13,v:'',sp:''});s.fp??=autoPath(s,r[4]);if(x.role==='l'&&!s.c)s.c={...NONE,ly:x.n,y:s.y};return {s,d:r[3]}});
+  const live1=(newFor(x.role+akey(x.n))?.l||[]).map(r=>{const s=reg({id:hid(r[0]+'|'+r[1]),t:r[0],a:r[1],f:r[2],y:+r[3].slice(0,4),m:-1,th:[],g:13,v:'',sp:''});s.fp??=autoPath(s,r[4]);if(x.role==='l'&&!s.c)s.c={...NONE,ly:x.n,y:s.y};return {s,d:r[3]}});
   for(const e of [...live1,...newHere(x)].sort((a,b)=>b.d.localeCompare(a.d))){const s=e.s,k=akey(short(s.t));if(+e.d.slice(0,4)<x.y||seen2.has(k)||mt.has(k)&&!kept(s.id)||have.has(k+'|'+akey(lead(s)))&&!kept(s.id)||skips.has(s.id))continue;seen2.add(k);o.push(e)}
   return o;
 };
@@ -1277,7 +1283,7 @@ const newOf=x=>{
 async function lookNew(say,max=10){
   if(!COVERS||newRun)return newRun;
   return newRun=(async()=>{let n=0,bad=0;const now=Date.now(),K=knownSong();
-    for(const x of loved()){const k=x.role+akey(x.n);if(newIn[k]&&now-newIn[k].at<(newIn[k].l.length?4:2)*864e5)continue;if(n>=max||bad>1)break;n++;
+    for(const x of loved()){const k=x.role+akey(x.n);const had=newFor(k);if(had&&now-had.at<(had===newWeek.get(k)?9:had.l.length?4:2)*864e5)continue;if(n>=max||bad>1)break;n++;
       try{const attr=x.role==='s'?'artistTerm':'composerTerm',j=await quick(`https://itunes.apple.com/search?term=${encodeURIComponent(x.n.replace(/ - /g,' '))}&country=IN&media=music&entity=song&attribute=${attr}&limit=200`),r1=new Set(),l=[];
         for(const r of j.results||[]){const d=String(r.releaseDate||'').slice(0,10),t=String(r.trackName||''),a=String(r.artistName||'').replace(/ & /g,', '),f=bare(String(r.collectionName||'')),q=akey(short(t));
           if(!t||!a||+d.slice(0,4)<x.y||new Date(d)>now||NOTNEW.test(t+' '+(r.collectionName||''))||r1.has(q))continue;if(x.role==='s'&&!names(a).some(z=>akey(z)===akey(x.n)))continue;
@@ -1285,7 +1291,7 @@ async function lookNew(say,max=10){
           r1.add(q);l.push([t.slice(0,110),a.slice(0,140),f===bare(t)?'':f.slice(0,80),d,r.primaryGenreName||''])}
         newIn[k]={at:now,l:l.sort((p,q)=>q[3].localeCompare(p[3])).slice(0,14)};put('jukebox.new',newIn);say?.(x);bad=0}catch{bad++}
       await new Promise(r=>setTimeout(r,3200))}
-    return n})().finally(()=>{newRun=null});
+    return n||!!weekAt})().finally(()=>{newRun=null});
 }
 const MONS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const when1=d=>d.length>=7?MONS[+d.slice(5,7)-1]+' '+d.slice(0,4):d;
@@ -1302,7 +1308,7 @@ function drawNew(v){
   const fill=()=>{const g=L.map(x=>{const l=newOf(x);return {x,l:l.map(e=>e.s),D:new Map(l.map(e=>[e.s.id,e.d]))}}).filter(g=>g.l.length);
     res.replaceChildren(...(g.length?tickList(g.map(({x,l,D})=>({h:x.n,href:whoHref(x.n),p:`${x.role==='l'?'Lyricist. ':x.role==='m'?'Composer. ':''}You keep ${fmt(x.c)}, the latest from ${x.y}.`,l,n:x.role==='l'?6:4,meta:s=>[s.a,s.f&&s.f!==short(s.t)?s.f:'',when1(D.get(s.id))].filter(Boolean).join(', ')}))):[E('p',{text:'Nothing new yet. I look up a few people each time you open this page.'})]));};
   res.addEventListener('click',()=>{touched=1});fill();
-  const go=()=>{st.textContent=COVERS?'Looking for newer songs…':'';lookNew(x=>{if(!res.isConnected)return;st.textContent='Looked up '+x.n;if(!touched)fill()},14).then(n=>{if(res.isConnected){st.textContent=n?'Up to date for today. More people tomorrow.':'';if(!touched)fill()}}).catch(()=>{st.textContent=''})};
+  const go=()=>{st.textContent=COVERS?'Looking for newer songs…':'';lookNew(x=>{if(!res.isConnected)return;st.textContent='Looked up '+x.n;if(!touched)fill()},14).then(n=>{if(res.isConnected){st.textContent=weekAt?'Collected for you on '+dname(dkey(new Date(weekAt)))+'.':n?'Up to date for today. More people tomorrow.':'';if(!touched)fill()}}).catch(()=>{st.textContent=''})};
   v.replaceChildren(...ways('new','New songs','From the living artists you keep most, out since the latest song of theirs in your library. Lyricists come first.'),body(st,res,E('p',{cls:'note',text:'Dates and lyricist credits come from Apple Music, so an old song on a new album can slip in now and then.'})));go();
 }
 
@@ -1433,14 +1439,19 @@ function readCanon(){CANON.clear();const m=new Map();for(const s of LIB){const c
 function setAuto(id,n,src){if(typeof n==='string'&&n&&n.length<60){AUTO.set(id,known1(n));AFROM.set(id,src||'')}}
 /* a song added here is not in the file by its number, but its film may be */
 function byFilm(){for(const s of mine)if(!AUTO.has(s.id)&&!cr0(s).ly){const f=albOf(s),n=f&&AKEYS[wkey(s.t)+'|'+wkey(f)];if(n)setAuto(s.id,n,'Wikipedia: '+f)}}
+/* a file the workflows write: straight from the repository, so it shows without waiting for the site to be rebuilt */
+async function repoFile(name,ok){
+  const h=location.hostname,p=location.pathname.split('/').filter(x=>x&&!/\.html?$/.test(x)),u=[];
+  if(/\.github\.io$/i.test(h))u.push(`https://raw.githubusercontent.com/${h.split('.')[0]}/${p.length?p[0]:h}/HEAD/${p.slice(1).map(x=>x+'/').join('')}${name}`);u.push(name);
+  for(const x of u){try{const j=await quick(x,15000);if(ok(j))return j}catch{}}return null;
+}
 async function readAuto(){
   readCanon();for(const [i,x] of Object.entries(autoL))if(x&&x[0])setAuto(i,x[0],x[1]);
-  if(!COVERS)return;let j=null;const h=location.hostname,p=location.pathname.split('/').filter(x=>x&&!/\.html?$/.test(x)),u=[];
-  /* straight from the repository, so a new list shows without waiting for the site to be rebuilt */
-  if(/\.github\.io$/i.test(h)){const o=h.split('.')[0],user=!p.length;u.push(`https://raw.githubusercontent.com/${o}/${user?h:p[0]}/HEAD/${p.slice(1).map(x=>x+'/').join('')}lyricists.json`)}u.push('lyricists.json');
-  for(const x of u){try{j=await quick(x,15000);if(j?.by)break}catch{j=null}}
-  if(j?.by){AKEYS=j.keys&&typeof j.keys==='object'?j.keys:{};for(const [i,x] of Object.entries(j.by))if(Array.isArray(x))setAuto(i,x[0],x[1]);AFILE={n:Object.keys(j.by).length,at:j.at}}
-  if(!AUTO.size&&!j)return;byFilm();changed(1);if(/^(lyricists|explore\/who)/.test(cur))show();
+  if(!COVERS)return;const isO=x=>x&&typeof x==='object',[j,l,w]=await Promise.all([repoFile('lyricists.json',j=>isO(j?.by)),repoFile('links.json',j=>isO(j?.dead)),repoFile('new.json',j=>Array.isArray(j?.by))]);
+  if(j){AKEYS=isO(j.keys)?j.keys:{};for(const [i,x] of Object.entries(j.by))if(Array.isArray(x))setAuto(i,x[0],x[1]);AFILE={n:Object.keys(j.by).length,at:j.at}}
+  if(l){for(const [v,n] of Object.entries(l.dead))if(n===''||/^[\w-]{11}$/.test(n))LINK.set(v,n);if(LINK.size)for(const s of new Set([...by.values(),...LIB,...OLD]))mend(s)}
+  if(w){for(const e of w.by)if(isO(e)&&Array.isArray(e.l)&&/^[slm]$/.test(e.r))newWeek.set(e.r+akey(String(e.n||'')),{at:+e.at||0,l:e.l.filter(r=>Array.isArray(r)&&r[0]&&r[1]&&/^\d{4}/.test(r[3]||'')).map(r=>r.map(x=>String(x??'')))});weekAt=Date.parse(w.at)||0}
+  if(!AUTO.size&&!l&&!w)return;byFilm();changed(1);if(/^(lyricists|explore\/(who|new))/.test(cur)||w&&(cur===''||cur==='listen'))show();
 }
 let AFILE=null;
 
@@ -1468,6 +1479,8 @@ async function askFilm(f,y,songs){
   const got=new Map(),go=async L=>{for(const t of L){if(got.size===songs.length)return;const z=t.match(/\(.*?\b((?:19|20)\d\d)\b/);if(z&&y&&Math.abs(z[1]-y)>2)continue;const [n,html]=await pageOf(t),c=pageCredits(html);for(const s of songs)if(!got.has(s.id)){const b=c.map(([a,w])=>[same1(short(s.t),a),w]).sort((p,q)=>q[0]-p[0])[0];if(b&&b[0]>=.8)got.set(s.id,[b[1],'Wikipedia: '+n])}}};
   await go(pages);if(got.size<songs.length)await go(await more());return got;
 }
+/* one stumble is not a no */
+const again=async f=>{try{return await f()}catch{await slow(2500);return f()}};
 const slow=ms=>new Promise(r=>setTimeout(r,ms));let mbAt=0;
 const mb=async(p,q)=>{await slow(Math.max(0,mbAt+1150-Date.now()));mbAt=Date.now();return quick('https://musicbrainz.org/ws/2/'+p+'?fmt=json&'+new URLSearchParams(q),15000)};
 async function askSong(s){
@@ -1482,8 +1495,8 @@ async function findWords(list,say){
   const was=new Set(TEN.map(p=>p.w));let hit=0,seen1=0,bad=0;const now=Date.now(),mark1=(s,x)=>{autoL[s.id]=x||[0,now];if(x){setAuto(s.id,x[0],x[1]);hit++}seen1++;say?.(hit,seen1)};
   try{
     const G=new Map(),rest=[];for(const s of list){if(!lacks(s))continue;const f=albOf(s);if(f&&!/season|coke studio|unplugged|basement/i.test(place(s))){const k=wkey(f)+(yr1(s)||'');if(!G.has(k))G.set(k,[f,+(yr1(s)||(fold[s.fo]?.[0].match(/\((\d{4})\)$/)||[])[1]||0),[]]);G.get(k)[2].push(s)}else rest.push(s)}
-    for(const [f,y,l] of G.values()){if(bad>2)break;try{const m=await askFilm(f,y,l);for(const s of l){const x=m.get(s.id);if(x)mark1(s,x);else rest.push(s)}bad=0}catch{bad++}await slow(250)}
-    bad=0;for(const s of rest){if(bad>2)break;try{mark1(s,await askSong(s));bad=0}catch{bad++}}
+    for(const [f,y,l] of G.values()){if(bad>2)break;try{const m=await again(()=>askFilm(f,y,l));for(const s of l){const x=m.get(s.id);if(x)mark1(s,x);else rest.push(s)}bad=0}catch{bad++}await slow(250)}
+    bad=0;for(const s of rest){if(bad>2)break;try{mark1(s,await again(()=>askSong(s)));bad=0}catch{bad++}}
   }finally{put('jukebox.autoly',autoL);aRun=null;done1()}
   if(hit){changed(1);const n=TEN.find(p=>!was.has(p.w));if(n)toast(`${n.n} has ten of your songs now, and joins your lyricists`)}
   return bad>2?-1:hit;
