@@ -1,0 +1,61 @@
+name: Look after my jukebox
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 20 * * 0'
+  push:
+    paths:
+      - '**/data.json'
+      - '**/albums.json'
+      - '**/jukebox.py'
+      - '**/My jukebox backup.json'
+      - '.github/workflows/jukebox.yml'
+  workflow_run:
+    workflows: [Find lyricists]
+    types: [completed]
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: jukebox
+
+jobs:
+  care:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      YOUTUBE_KEY: ${{ secrets.YOUTUBE_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Find jukebox.py
+        run: echo "J=$(find . -name jukebox.py -not -path './.git/*' | head -n 1)" >> "$GITHUB_ENV"
+
+      - name: Make the Excel file
+        run: |
+          python3 "$J" excel
+          python3 "$J" save "Excel updated"
+
+      - name: Collect new songs
+        if: always() && github.event_name != 'workflow_run'
+        run: |
+          python3 "$J" new
+          python3 "$J" save "New songs collected"
+
+      - name: Check the YouTube links
+        if: always() && github.event_name != 'workflow_run'
+        run: |
+          python3 "$J" links
+          python3 "$J" excel
+          python3 "$J" save "Links checked"
+
+      - name: Refresh the website
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
