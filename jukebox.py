@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Looks after My jukebox, inside its GitHub repository.
 
-  python3 jukebox.py new      newest songs from the living favourites   -> new.json
+  python3 jukebox.py new      newest songs from the living favourites   -> new.json, then whole
+  python3 jukebox.py hooks    the part of each song people replay most  -> hooks.json
+  python3 jukebox.py whole    the rest of each album he has a song from -> whole.json
   python3 jukebox.py excel    the whole library as a workbook           -> My jukebox library.xlsx
   python3 jukebox.py links    YouTube videos that are gone              -> links.json
   python3 jukebox.py apple    each song's own page on Apple Music       -> apple.json
   python3 jukebox.py tube     each song's own page on YouTube Music     -> youtube.json
-  python3 jukebox.py hooks    the part of each song people replay most  -> hooks.json
   python3 jukebox.py spotify  each song's own track on Spotify          -> spotify.json
   python3 jukebox.py save "message"   commits whatever changed
 
@@ -18,6 +19,8 @@ import base64, collections, concurrent.futures, csv, datetime, io, json, math, o
 from xml.sax.saxutils import escape
 
 ITUNES = os.environ.get('ITUNES_API', 'https://itunes.apple.com/search')
+LOOKUP = os.environ.get('ITUNES_LOOKUP', 'https://itunes.apple.com/lookup')
+YTSITE = os.environ.get('YT_SITE', 'https://www.youtube.com')
 DEEZER = os.environ.get('DEEZER_API', 'https://api.deezer.com')
 OEMBED = os.environ.get('YT_OEMBED', 'https://www.youtube.com/oembed')
 THUMB = os.environ.get('YT_THUMB', 'https://i.ytimg.com/vi/')
@@ -26,7 +29,6 @@ SHEET = os.environ.get('SHEET_CSV', 'https://docs.google.com/spreadsheets/d/1yiw
 SPID, SPSECRET = os.environ.get('SPOTIFY_ID', '').strip(), os.environ.get('SPOTIFY_SECRET', '').strip()
 SPAPI, SPAUTH = os.environ.get('SPOTIFY_API', 'https://api.spotify.com/v1'), os.environ.get('SPOTIFY_AUTH', 'https://accounts.spotify.com/api/token')
 YTKEY = os.environ.get('YOUTUBE_KEY', '').strip()
-YTSITE = os.environ.get('YT_SITE', 'https://www.youtube.com')
 QUICK = float(os.environ.get('QUICK', '1'))          # tests set this to 0, so nothing waits
 EVENT = os.environ.get('GITHUB_EVENT_NAME', '')
 AGENT = 'MyJukebox/1.0 (https://github.com/%s) python-urllib' % os.environ.get('GITHUB_REPOSITORY', 'my-jukebox')
@@ -112,7 +114,7 @@ def sheet_rows():
     return SHEETROWS
 
 
-def with_sheet(out):
+def with_sheet(out, d):
     rows = sheet_rows()
     if not rows:
         return out
@@ -131,10 +133,10 @@ def with_sheet(out):
                     break
                 except ValueError:
                     pass
-            s = by[i] = dict(h=0, id=i, t=g('Song'), a='', f='', y=0, ly='', mu=[], p='Artists > #Singles', m=-1, v='', sp='', at=at, x=int(g('From') == 'Well known'), s=0, n='')
+            s = by[i] = dict(h=0, id=i, t=g('Song'), a='', f='', y=0, ly='', mu=[], p='Artists > Singles', m=-1, v='', sp='', at=at, x=int(g('From') == 'Well known'), s=0, n='')
         for k, c in (('t', 'Song'), ('a', 'Singer'), ('f', 'Film or album'), ('ly', 'Words by'), ('p', 'Folder'), ('n', 'Note'), ('sp', 'Spotify ID'), ('v', 'YouTube ID')):
             if g(c):
-                s[k] = g(c)
+                s[k] = tidy(g(c), d) if k == 'p' else g(c)
         s['g'], s['l'] = g('Genre'), g('Language')
         for k, c in (('y', 'Year'), ('s', 'Stars'), ('h', 'Spotify plays')):
             if g(c).isdigit():
@@ -144,6 +146,36 @@ def with_sheet(out):
         if g('Mood') in moods:
             s['m'] = moods[g('Mood')]
     return list(by.values())
+
+
+def tidy(p, d):
+    """an address from an older file, in the folder names used now"""
+    t = d.get('tidy')
+    if not p or not t:
+        return p
+    for old, new in (('Movie Albums > Bollywood Movie Albums', 'Bollywood'), ('Movie Albums > Marathi Movie Albums', 'Marathi > Movies'), ('Music Albums > Marathi Albums', 'Marathi > Albums')):
+        if p == old or p.startswith(old + ' > '):
+            p = new + p[len(old):]
+    if p in t['e']:
+        p = t['e'][p]
+    else:
+        q = p.split(' > ')
+        for n in range(len(q), 0, -1):
+            h = ' > '.join(q[:n])
+            if h in t['p']:
+                p = ' > '.join([t['p'][h]] + q[n:])
+                break
+    p = re.sub(r'(?<= > )(?:Coke Studio \((?:India|Pakistan)\)|MTV Unplugged|Nescafe Basement|The Dewarists) - (Season \d+ \(\d{4}\))', r'\1', p)
+    p = re.sub(r' > [^>]* S\d\dE00$', '', p)
+    p = re.sub(r'(?<= > )[^>]* S\d\dE(\d\d)$', lambda m: 'Episode %d' % int(m[1]), p)
+    p = re.sub(r'^(Artists > (?:Gulzar|Javed Akhtar)) > Album Releases(?= > |$)', r'\1', p)
+    m = re.match(r'^Bollywood > (?:Till 2000|Post 2000) > [^>]+ > (.+)$', p) or re.match(r'^Bollywood > \d{4}s > (.+)$', p)
+    if m:
+        f = t['f'].get(m[1], m[1])
+        y = re.search(r'\((\d{4})\)$', f)
+        if y:
+            p = 'Bollywood > %d0s > %s' % (int(y[1]) // 10, f)
+    return re.sub(r'^Marathi > Movies > \d{4}s Decade > ', 'Marathi > Movies > ', p)
 
 
 def library(d):
@@ -168,7 +200,11 @@ def library(d):
     flat = lambda c: {i: v for k in sorted(srv.get(c) or {}) for i, v in ((srv[c][k] or {}).get('items') or {}).items()}
     picks = flat('picks') if srv else {i: v for k in sorted(d['mine']['picks']) for i, v in d['mine']['picks'][k]['items'].items()}
     picks = {i: p for i, p in picks.items() if isinstance(p, dict)}
-    skips, moves, notes, words = ({i: v for i, v in flat(c).items() if v} for c in ('skips', 'moves', 'notes', 'words'))
+    skips, moves, notes, words, gone = ({i: v for i, v in flat(c).items() if v} for c in ('skips', 'moves', 'notes', 'words', 'gone'))
+    if srv:                                       # a backup can be older than the folder names in use now
+        for x in picks.values():
+            x['p'] = tidy(x.get('p') or '', d)
+        moves = {i: tidy(str(p), d) for i, p in moves.items()}
     auto, check, dead = (read('lyricists.json') or {}).get('by', {}), set(d.get('check', [])), (read('links.json') or {}).get('dead', {})
     nol = set(d.get('nolyr', []))
     known = {}
@@ -203,11 +239,16 @@ def library(d):
         if r[0] in picks or r[0] in skips or akey(short(r[1])) + '|' + akey(lead(r[2])) in had:
             continue
         w = world.get(r[0]) or ['', '', '', 0, '', '', '']
-        put(r[0], r[1], r[2], r[3], r[4] or w[3], S['p'][r[5]], r[6], r[7] or w[5], r[8] or w[6], 0, 1, (N[r[9]] or '', [], r[4]))
+        put(r[0], r[1], r[2], r[3], r[4] or w[3], S['p'][r[5]], r[6], r[7] or w[5], r[8] or w[6], 0, 1, (N[r[9]] or '', [N[k] for k in (r[11] if len(r) > 11 else []) if N[k]], r[4]))
+    ids = {s['id'] for s in out}
+    for p, w in ((read('whole.json') or {}).get('by') or {}).items():
+        for r in w.get('s') or []:
+            if r[0] not in ids and r[0] not in skips:
+                put(r[0], r[1], r[2], r[3], r[4], p, -1, '', '', 0, 1, ('', [], r[4]))
     for i, p in picks.items():
         own = (p['l'], [], p.get('y') or 0) if p.get('l') else pool.get(i)
-        put(i, str(p.get('t') or ''), p.get('a'), p.get('f'), p.get('y'), p.get('p') or 'Artists > #Singles', p.get('m', -1), p.get('v'), p.get('s') or spot.get(i), p.get('at') or 0, 0, own)
-    return with_sheet(out)
+        put(i, str(p.get('t') or ''), p.get('a'), p.get('f'), p.get('y'), p.get('p') or 'Artists > Singles', p.get('m', -1), p.get('v'), p.get('s') or spot.get(i), p.get('at') or 0, 0, own)
+    return with_sheet([s for s in out if s['id'] not in gone], d)
 
 
 # ---------- asking the web ----------
@@ -384,6 +425,95 @@ def new_songs():
     tell('**New songs:** %d from %d people%s.%s' % (sum(len(e['l']) for e in out), sum(1 for e in out if e['l']), ', %d of them not on the last list' % len(new) if before else '', ' %d people could not be looked up.' % fail if fail else ''))
     for x, e in sorted(new, key=lambda z: z[0][3], reverse=True)[:15]:
         tell('- %s, %s (%s)' % (x[0], x[1], x[3]))
+
+
+# ---------- 1b. the rest of an album he has a song from ----------
+FROMF = re.compile(r'\s*[-(\[]*\s*from ["\u201c\u2018\'].*$|\s*\((?:original|title|movie|film) (?:version|track|song)\)$', re.I)
+
+
+def core(t):
+    return akey(re.split(r' - ', short(FROMF.sub('', t or '')), maxsplit=1)[0])
+
+
+def whole():
+    """the albums the files here know nothing about: their song lists come from Apple Music, one question an album"""
+    latest()
+    d, old, day = load(), read('whole.json') or {}, int(time.time() // 86400)
+    want, links = d.get('whole') or [], (read('apple.json') or {}).get('by', {})
+    if not want:
+        return
+    mine, here = library(d), collections.defaultdict(list)
+    for s in mine:
+        here[s['p']].append(s)
+    by, tried = dict(old.get('by') or {}), {p: t for p, t in (old.get('tried') or {}).items() if day - t < 40}
+    start, limit, down, asked, added = time.time(), float(os.environ.get('WHOLE_MINUTES', '40')) * 60, 0, 0, 0
+
+    def songs(cid):
+        nonlocal asked
+        asked += 1
+        try:
+            j = ask(LOOKUP, {'id': cid, 'entity': 'song', 'country': 'IN', 'limit': 200}, wait=25)
+        finally:
+            time.sleep(QUICK * 3.1)
+        r = j.get('results') or []
+        return next((x for x in r if x.get('collectionName')), {}), [x for x in r if x.get('trackId') and x.get('trackName') and x.get('kind') == 'song']
+    for p in want:
+        L = [s for s in here.get(p, []) if not str(s['id']).startswith('w')]
+        if p in by or p in tried or not L or down > 5 or time.time() - start > limit:
+            continue
+        leaf = p.split(' > ')[-1]
+        name, year = re.sub(r'\s*\(\d{4}\)$', '', leaf), re.search(r'\((\d{4})\)$', leaf)
+        k = akey(name)
+        ids = [c for c, _ in collections.Counter(links[s['id']].split('.')[0] for s in L if s['id'] in links).most_common(3)]
+        best, top = None, 0
+        try:
+            if not ids or len(ids) < 2:
+                j = ask(ITUNES, {'term': (name + ' ' + (lead(L[0]['a']) if not year else '')).strip(), 'country': 'IN', 'media': 'music', 'entity': 'album', 'limit': 15}, wait=25)
+                asked += 1
+                time.sleep(QUICK * 3.1)
+                near = [x for x in j.get('results') or [] if x.get('collectionId') and akey(bare(x.get('collectionName') or '')) == k and (not year or abs(int((x.get('releaseDate') or '0')[:4] or 0) - int(year[1])) <= 1 or len(k) > 7)]
+                ids += [str(x['collectionId']) for x in near[:2] if str(x['collectionId']) not in ids]
+            for c in ids[:4]:
+                head, rows = songs(c)
+                n, title = len(rows), str(head.get('collectionName') or '')
+                a = akey(bare(title))
+                called = a == k or min(len(a), len(k)) > 3 and (a.startswith(k) or k.startswith(a))
+                hits = sum(any(twin(s['t'], x['trackName']) == 2 for x in rows) for s in L)
+                if NOTNEW.search(title) and not called or not 2 <= n <= 60 or not (called and hits or hits >= 3 and hits >= .6 * len(L) and n <= 25):
+                    continue
+                v = 4 * called + min(hits, 6) + min(n, 20) / 20
+                if v > top:
+                    best, top = (c, title, rows), v
+            down = 0
+        except Gone as x:
+            down += 1
+            print('  %s: %s' % (name, x), flush=True)
+            continue
+        tried[p] = day
+        if not best:
+            continue
+        have, out = {core(s['t']) for s in here[p]}, []
+        for x in best[2]:
+            t = re.sub(r'\s*[-(\[]*\s*from ["\u201c\u2018\'].*$', '', str(x['trackName']), flags=re.I).strip()
+            c = core(t)
+            if not c or c in have or re.search(r'karaoke|lo-?fi|slowed|reverb|remix|8d|mash-?up|sped up|jukebox', t, re.I) or any(twin(t, s['t']) for s in here[p]):
+                continue
+            have.add(c)
+            out.append(['w' + np36(int(x['trackId'])), t[:120], str(x.get('artistName') or '').replace(' & ', ', ')[:160], name, int(year[1]) if year else int((x.get('releaseDate') or '0')[:4] or 0), '%s.%s' % (best[0], x['trackId'])])
+        by[p] = {'c': best[0], 'n': best[1], 's': out}
+        tried.pop(p, None)
+        added += len(out)
+        print('%s: %d more songs' % (leaf, len(out)), flush=True)
+    write('whole.json', {'v': 1, 'at': now().isoformat(timespec='seconds'), 'by': by, 'tried': tried})
+    tell('**Whole albums:** %d songs joined from %d albums. %d albums were not found on Apple Music.' % (added, sum(1 for p in by if p not in (old.get('by') or {})), len(tried)))
+
+
+def np36(n):
+    o = ''
+    while n:
+        n, k = divmod(n, 36)
+        o = '0123456789abcdefghijklmnopqrstuvwxyz'[k] + o
+    return o or '0'
 
 
 # ---------- 2. the workbook ----------
@@ -796,7 +926,7 @@ def pool_songs(d):
     N, out = d['credits']['n'], {}
 
     def put(i, t, a, f, y, v, mu=()):
-        out.setdefault(i, dict(h=0, id=i, t=t, a=a or '', f=f or '', y=y or 0, ly='', mu=list(mu), p='', m=-1, v=v or '', sp='', at=0, x=.5, s=0, n=''))
+        out.setdefault(i, dict(h=0, id=i, t=t, a=a or '', f=f or '', y=y or 0, ly='', mu=list(mu), p='', m=-1, v=v or '', sp='', at=0, x=1.5, s=0, n=''))
     for x in d['since'] + d['older']:
         put(x[0], x[1], x[2], x[3], x[4], x[8])
     for x in d['atlas']['s']:
@@ -1023,7 +1153,7 @@ def save(message):
     git('config', 'user.email', 'actions@users.noreply.github.com')
     # two runs can look things up at the same time: what the other one saved is kept too
     git('fetch', '-q', ok=False)
-    for f in ('apple.json', 'spotify.json', 'youtube.json', 'hooks.json'):
+    for f in ('apple.json', 'spotify.json', 'youtube.json'):
         ours, r = read(f), git('show', '@{u}:./' + f, ok=False)
         if ours and r.returncode == 0:
             try:
@@ -1034,7 +1164,7 @@ def save(message):
                 if isinstance(v, dict) and isinstance(ours.get(k), dict):
                     ours[k] = {**v, **ours[k]}
             write(f, ours)
-    for f in ('new.json', 'links.json', 'apple.json', 'spotify.json', 'youtube.json', 'hooks.json', EXCEL):
+    for f in ('new.json', 'whole.json', 'links.json', 'apple.json', 'spotify.json', 'youtube.json', EXCEL):
         if (HERE / f).exists():
             git('add', '--', f)
     if git('diff', '--cached', '--quiet', ok=False).returncode == 0:
@@ -1055,7 +1185,12 @@ if __name__ == '__main__':
     todo = sys.argv[1] if len(sys.argv) > 1 else ''
     if todo == 'save':
         save(sys.argv[2] if len(sys.argv) > 2 else 'Jukebox updated')
-    elif todo in ('new', 'excel', 'links', 'apple', 'spotify', 'tube', 'hooks'):
-        {'new': new_songs, 'excel': excel, 'links': links, 'apple': apple, 'spotify': spotify, 'tube': tube, 'hooks': hooks}[todo]()
+    elif todo == 'new':
+        try:
+            new_songs()
+        finally:
+            whole()
+    elif todo in ('whole', 'excel', 'links', 'apple', 'spotify', 'tube', 'hooks'):
+        {'whole': whole, 'hooks': hooks, 'excel': excel, 'links': links, 'apple': apple, 'spotify': spotify, 'tube': tube}[todo]()
     else:
         sys.exit(__doc__)
