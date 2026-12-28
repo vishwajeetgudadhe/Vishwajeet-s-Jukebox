@@ -20,7 +20,7 @@ permissions:
   pages: write
 
 concurrency:
-  group: jukebox
+  group: jukebox-care
 
 jobs:
   care:
@@ -28,6 +28,8 @@ jobs:
     timeout-minutes: 340
     env:
       YOUTUBE_KEY: ${{ secrets.YOUTUBE_KEY }}
+      SPOTIFY_ID: ${{ secrets.SPOTIFY_ID }}
+      SPOTIFY_SECRET: ${{ secrets.SPOTIFY_SECRET }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -53,6 +55,14 @@ jobs:
           python3 "$J" links
           python3 "$J" excel
           python3 "$J" save "Links checked"
+
+      - name: Find the Spotify links
+        if: always() && github.event_name != 'workflow_run'
+        run: |
+          python3 "$J" spotify
+          python3 "$J" save "Spotify links found"
+          python3 "$J" excel
+          python3 "$J" save "Excel updated"
 
       - name: Find the Apple Music links
         if: always() && github.event_name != 'workflow_run'
