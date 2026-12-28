@@ -5,12 +5,14 @@
   python3 jukebox.py excel    the whole library as a workbook           -> My jukebox library.xlsx
   python3 jukebox.py links    YouTube videos that are gone              -> links.json
   python3 jukebox.py apple    each song's own page on Apple Music       -> apple.json
+  python3 jukebox.py spotify  each song's own track on Spotify          -> spotify.json
   python3 jukebox.py save "message"   commits whatever changed
 
 Only names and links are kept. Needs nothing but Python.
+The Google Sheet is the base: whatever is in it is counted here too, and wins.
 If a file called "My jukebox backup.json" is next to data.json, songs added on the phone are counted too.
 """
-import collections, concurrent.futures, datetime, json, math, os, pathlib, re, subprocess, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
+import base64, collections, concurrent.futures, csv, datetime, io, json, math, os, pathlib, re, subprocess, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
 from xml.sax.saxutils import escape
 
 ITUNES = os.environ.get('ITUNES_API', 'https://itunes.apple.com/search')
@@ -18,6 +20,9 @@ DEEZER = os.environ.get('DEEZER_API', 'https://api.deezer.com')
 OEMBED = os.environ.get('YT_OEMBED', 'https://www.youtube.com/oembed')
 THUMB = os.environ.get('YT_THUMB', 'https://i.ytimg.com/vi/')
 YTAPI = os.environ.get('YT_API', 'https://www.googleapis.com/youtube/v3/search')
+SHEET = os.environ.get('SHEET_CSV', 'https://docs.google.com/spreadsheets/d/1yiwlRPB0U9rYi7m5vUfAR3pBpYLOmob0aZS2bjIv3Qw/export?format=csv&gid=506143488')
+SPID, SPSECRET = os.environ.get('SPOTIFY_ID', '').strip(), os.environ.get('SPOTIFY_SECRET', '').strip()
+SPAPI, SPAUTH = os.environ.get('SPOTIFY_API', 'https://api.spotify.com/v1'), os.environ.get('SPOTIFY_AUTH', 'https://accounts.spotify.com/api/token')
 YTKEY = os.environ.get('YOUTUBE_KEY', '').strip()
 QUICK = float(os.environ.get('QUICK', '1'))          # tests set this to 0, so nothing waits
 EVENT = os.environ.get('GITHUB_EVENT_NAME', '')
@@ -85,6 +90,59 @@ def load():
     return d
 
 
+SHEETROWS = None
+
+
+def sheet_rows():
+    """the Google Sheet as it stands now, or nothing if it cannot be read"""
+    global SHEETROWS
+    if SHEETROWS is None:
+        SHEETROWS = []
+        try:
+            with urllib.request.urlopen(urllib.request.Request(SHEET, headers={'User-Agent': AGENT}), timeout=90) as r:
+                rows = [x for x in csv.DictReader(io.StringIO(r.read().decode('utf-8'))) if x.get('ID')]
+            if len(rows) > 5000 and 'Song' in rows[0]:
+                SHEETROWS = rows
+                print('The Google Sheet has %d rows' % len(rows), flush=True)
+        except (OSError, ValueError, UnicodeError) as x:
+            print('The Google Sheet could not be read (%s), so the files here are used.' % x, flush=True)
+    return SHEETROWS
+
+
+def with_sheet(out):
+    rows = sheet_rows()
+    if not rows:
+        return out
+    by, moods = {s['id']: s for s in out}, {m: i for i, m in enumerate(MOODS)}
+    for r in rows:
+        g = lambda k: (r.get(k) or '').strip()
+        i, s = r['ID'], by.get(r['ID'])
+        if g('State') == 'Removed':
+            by.pop(i, None)
+            continue
+        if not s:
+            at = 0
+            for f in ('%d %b %Y', '%d %b %Y %H:%M', '%d/%m/%Y %H:%M:%S'):
+                try:
+                    at = int(datetime.datetime.strptime(g('Added on'), f).replace(tzinfo=IST).timestamp() * 1000)
+                    break
+                except ValueError:
+                    pass
+            s = by[i] = dict(h=0, id=i, t=g('Song'), a='', f='', y=0, ly='', mu=[], p='Artists > #Singles', m=-1, v='', sp='', at=at, x=int(g('From') == 'Well known'), s=0, n='')
+        for k, c in (('t', 'Song'), ('a', 'Singer'), ('f', 'Film or album'), ('ly', 'Words by'), ('p', 'Folder'), ('n', 'Note'), ('sp', 'Spotify ID'), ('v', 'YouTube ID')):
+            if g(c):
+                s[k] = g(c)
+        s['g'], s['l'] = g('Genre'), g('Language')
+        for k, c in (('y', 'Year'), ('s', 'Stars'), ('h', 'Spotify plays')):
+            if g(c).isdigit():
+                s[k] = int(g(c))
+        if g('Music by'):
+            s['mu'] = names(g('Music by'))
+        if g('Mood') in moods:
+            s['m'] = moods[g('Mood')]
+    return list(by.values())
+
+
 def library(d):
     N, F = d['credits']['n'], d['folders']
     cred = {r[0]: r for r in d['credits']['s']}
@@ -113,7 +171,8 @@ def library(d):
     known = {}
     for n in N:
         known.setdefault(akey(n), n)
-    out, heard = [], d.get('heard') or {}
+    out, heard, fix, found = [], d.get('heard') or {}, d.get('fix') or {}, (read('spotify.json') or {})
+    track, tube = found.get('by', {}), found.get('yt', {})
 
     def put(i, t, a, f, y, where, m, v, sp, at=0, x=0, own=None):
         if own:
@@ -129,7 +188,10 @@ def library(d):
         st = notes.get(i) or {}
         v = dead.get(v, v) if v else ''
         h = heard.get(i) or [0]
-        sp = sp or (h[1] if len(h) > 1 else '')
+        sp = sp or (h[1] if len(h) > 1 else '') or (fix.get(i) or [''])[0] or (track.get(i) or [''])[0]
+        v = v or tube.get(i, '')
+        y = y or (track.get(i) or ['', 0])[1]
+        m = m if m is not None and m >= 0 else (fix.get(i) or ['', -1])[1]
         out.append(dict(h=h[0], id=i, t=t, a=a or '', f=f or '', y=y or cy or 0, ly=ly or ('Instrumental' if i in nol else ''), mu=mu, p=moves.get(i) or where, m=m, v=v, sp=sp or '', at=at, x=x, s=st.get('s') or 0, n=st.get('n') or ''))
     for x in d['library']:
         put(x[0], x[1], x[2], x[3], 0, fpath(x[4]), x[5], x[8], x[9])
@@ -142,7 +204,7 @@ def library(d):
     for i, p in picks.items():
         own = (p['l'], [], p.get('y') or 0) if p.get('l') else pool.get(i)
         put(i, str(p.get('t') or ''), p.get('a'), p.get('f'), p.get('y'), p.get('p') or 'Artists > #Singles', p.get('m', -1), p.get('v'), p.get('s') or spot.get(i), p.get('at') or 0, 0, own)
-    return out
+    return with_sheet(out)
 
 
 # ---------- asking the web ----------
@@ -346,9 +408,9 @@ def excel():
 
     def line(s):
         at = datetime.datetime.fromtimestamp(s['at'] / 1000, IST).date() if s['at'] else ''
-        return [short(s['t']), s['a'], s['f'], s['y'] or '', s['ly'], ', '.join(s['mu']), s['p'], MOODS[s['m']] if isinstance(s['m'], int) and 0 <= s['m'] < 16 else '', s['s'] or '', s['n'], at, s['h'] or '',
+        return [short(s['t']), s['a'], s['f'], s['y'] or '', s['ly'], ', '.join(s['mu']), s['p'], MOODS[s['m']] if isinstance(s['m'], int) and 0 <= s['m'] < 16 else '', s.get('g', ''), s.get('l', ''), s['s'] or '', s['n'], at, s['h'] or '',
                 ('https://open.spotify.com/track/' + s['sp'],) if s['sp'] else '', ('https://www.youtube.com/watch?v=' + s['v'],) if s['v'] else '']
-    H, W = ['Song', 'Singer', 'Album or film', 'Year', 'Words by', 'Music by', 'Folder', 'Mood', 'Stars', 'Note', 'Added on', 'Spotify plays', 'Spotify', 'YouTube'], [34, 34, 28, 8, 22, 26, 48, 16, 8, 28, 13, 13, 10, 10]
+    H, W = ['Song', 'Singer', 'Album or film', 'Year', 'Words by', 'Music by', 'Folder', 'Mood', 'Genre', 'Language', 'Stars', 'Note', 'Added on', 'Spotify plays', 'Spotify', 'YouTube'], [34, 34, 28, 8, 22, 26, 48, 16, 24, 16, 8, 28, 13, 13, 10, 10]
     order = sorted(mine, key=lambda s: (s['p'], fold(s['t']), s['id']))
     ly = collections.Counter(s['ly'] for s in mine if s['ly'] and s['ly'] not in ('Traditional', 'Instrumental'))
     tabs = [('Library', sheet(H, W, [line(s) for s in order])), ('Added by you', sheet(H, W, [line(s) for s in sorted((s for s in mine if s['at']), key=lambda s: (-s['at'], s['id']))])),
@@ -497,6 +559,12 @@ def links():
 
 
 # ---------- saving ----------
+def latest():
+    """another run may have saved something meanwhile"""
+    if os.environ.get('GITHUB_ACTIONS'):
+        subprocess.run(['git', 'pull', '--rebase', '-q'], cwd=HERE, capture_output=True)
+
+
 # ---------- 4. each song's own page on Apple Music ----------
 def twin(a, b):
     """the same title, or a short title that is part of a longer first line"""
@@ -511,6 +579,7 @@ def twin(a, b):
 
 def apple():
     start, limit = time.time(), float(os.environ.get('APPLE_MINUTES', '170')) * 60
+    latest()
     d, old = load(), read('apple.json') or {}
     mine, by, tried = library(d), old.get('by', {}), old.get('tried', {})
     ids, day = {s['id'] for s in mine}, int(time.time() // 86400)
@@ -595,11 +664,148 @@ def apple():
     tell('**Apple Music:** %d of %d songs have their own link, %d of them found now.%s' % (len(by), len(mine), len(by) - first, ' Apple stopped answering, so the rest waits for the next run.' if down > 5 else ' The rest continues in the next run.' if time.time() - start > limit else ''))
 
 
+# ---------- 5. each song's own track on Spotify ----------
+SPAWN = re.compile(r'karaoke|lo-?fi|slowed|reverb|remix|cover|tribute|instrumental|8d|mash-?up|sped up|jukebox|recreat', re.I)
+
+
+def spotify():
+    """asks Spotify itself, with the person's own developer id. What it does not have is looked for on YouTube."""
+    start, limit = time.time(), float(os.environ.get('SPOTIFY_MINUTES', '110')) * 60
+    latest()
+    d, old = load(), read('spotify.json') or {}
+    by, none, yt = old.get('by', {}), old.get('none', {}), old.get('yt', {})
+    mine, day = library(d), int(time.time() // 86400)
+    todo = sorted((s for s in mine if not s['sp'] and s['id'] not in by and day - none.get(s['id'], -99) > 45), key=lambda s: (s['x'], -s['at'], -s['s']))
+    token, until, stop, found, asked, saved = '', 0, '', 0, 0, time.time()
+
+    def keep():
+        write('spotify.json', {'v': 1, 'at': now().isoformat(timespec='seconds'), 'by': by, 'none': none, 'yt': yt})
+
+    def search(q):
+        nonlocal token, until, stop
+        for k in range(4):
+            if time.time() > until - 60:
+                r = urllib.request.Request(SPAUTH, data=b'grant_type=client_credentials', headers={'Authorization': 'Basic ' + base64.b64encode((SPID + ':' + SPSECRET).encode()).decode(), 'Content-Type': 'application/x-www-form-urlencoded'})
+                try:
+                    with urllib.request.urlopen(r, timeout=30) as a:
+                        j = json.loads(a.read())
+                except urllib.error.HTTPError as e:
+                    stop = 'Spotify did not accept SPOTIFY_ID and SPOTIFY_SECRET (%d). Check both in Settings, Secrets.' % e.code
+                    return None
+                token, until = j['access_token'], time.time() + j.get('expires_in', 3600)
+            try:
+                with urllib.request.urlopen(urllib.request.Request(SPAPI + '/search?' + urllib.parse.urlencode({'q': q[:120], 'type': 'track', 'limit': 10, 'market': 'IN'}), headers={'Authorization': 'Bearer ' + token}), timeout=30) as a:
+                    return [x for x in json.loads(a.read()).get('tracks', {}).get('items', []) if x]
+            except urllib.error.HTTPError as e:
+                if e.code == 429:
+                    wait = int(e.headers.get('Retry-After') or 10)
+                    if wait > 300 or time.time() + wait - start > limit:
+                        stop = 'Spotify asks to wait %d minutes, so the rest is left for the next run.' % (wait // 60 + 1)
+                        return None
+                    time.sleep(QUICK * (wait + 1))
+                elif e.code == 401:
+                    until = 0
+                elif e.code == 403:
+                    stop = 'Spotify refused. The account that owns the developer app needs Premium.'
+                    return None
+                else:
+                    time.sleep(QUICK * 3)
+            except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError):
+                time.sleep(QUICK * 3)
+        return []
+
+    def pick(s, items):
+        t, film = short(re.sub(r'\s+-\s+.*$', '', s['t'])), bare(s['f'])
+        if not film:
+            m = re.match(r'(.+) \((\d{4})\)$', s['p'].split(' > ')[-1])
+            film = m[1] if m else ''
+        who, f = [k for k in (akey(n) for n in names(s['a']) + s['mu']) if len(k) > 2], akey(film)
+        best, top, years = None, 0, []
+        for r in items:
+            name = re.sub(r'\s+-\s+.*$', '', re.sub(r'\s*[-(\[]*\s*from ["\u201c\'].*$', '', r['name'], flags=re.I))
+            album, singers, z = (r.get('album') or {}).get('name') or '', ', '.join(a['name'] for a in r.get('artists', [])), twin(t, name)
+            if not z:
+                continue
+            w, al = any(k in akey(singers) for k in who), len(f) > 3 and f in akey(r['name'] + ' ' + album) or bool(f) and akey(bare(album)) == f
+            if not (w or al) or z == 1 and not w:
+                continue
+            v = 3 * w + 2 * al + z - (2.5 if SPAWN.search(r['name'] + ' ' + album) and not SPAWN.search(s['t']) else 0)
+            y = str((r.get('album') or {}).get('release_date') or '')[:4]
+            if y.isdigit():
+                years.append(int(y))
+            if v > top:
+                best, top = r, v
+        return best and [best['id'], min(years) if years else 0], top
+
+    if not SPID or not SPSECRET:
+        tell('**Spotify:** %d songs have no direct link yet. Add SPOTIFY_ID and SPOTIFY_SECRET under Settings, Secrets and variables, Actions, and they are looked up here.' % len(todo))
+    else:
+        for s in todo:
+            if stop or time.time() - start > limit:
+                break
+            t, hit, top = short(re.sub(r'\s+-\s+.*$', '', s['t'])), None, 0
+            film = bare(s['f']) or re.sub(r'\s*\(\d{4}\)$', '', s['p'].split(' > ')[-1] if re.search(r'\(\d{4}\)$', s['p']) else '')
+            for q in dict.fromkeys(x for x in (t + ' ' + lead(s['a']), film and t + ' ' + film) if x):
+                items = search(q.strip())
+                if items is None:
+                    break
+                h, v = pick(s, items)
+                if v > top:
+                    hit, top = h, v
+                asked += 1
+                time.sleep(QUICK * .4)
+                if top >= 5:
+                    break
+            if stop:
+                break
+            if hit:
+                by[s['id']] = hit
+                none.pop(s['id'], None)
+                found += 1
+            else:
+                none[s['id']] = day
+            if asked % 200 == 0:
+                print('%d questions, %d found' % (asked, found), flush=True)
+            if time.time() - saved > 1200:
+                saved = time.time()
+                keep()
+                if os.environ.get('GITHUB_ACTIONS'):
+                    try:
+                        save('Spotify links found')
+                    except (SystemExit, subprocess.CalledProcessError):
+                        pass
+    tubes = 0
+    for s in mine:                               # not on Spotify, and no video either
+        if YTKEY and s['id'] in none and not s['v'] and s['id'] not in yt and another.asked < 90:
+            v = another((s['t'], s['a'], s['f']), {}, {}, {})
+            if v:
+                yt[s['id']] = v
+                tubes += 1
+    keep()
+    if not SPID or not SPSECRET:
+        return
+    left = sum(1 for s in todo if s['id'] not in by and s['id'] not in none)
+    tell('**Spotify:** %d new direct links, %d songs in all. %d are not on Spotify%s. %d still to look up. %s' % (found, sum(1 for s in mine if s['sp']) + found, len(none), ', %d of them found on YouTube today' % tubes if tubes else '', left, stop))
+
+
 def save(message):
     git = lambda *a, ok=True: subprocess.run(['git', *a], cwd=HERE, check=ok, capture_output=True, text=True)
     git('config', 'user.name', 'My jukebox')
     git('config', 'user.email', 'actions@users.noreply.github.com')
-    for f in ('new.json', 'links.json', 'apple.json', EXCEL):
+    # two runs can look things up at the same time: what the other one saved is kept too
+    git('fetch', '-q', ok=False)
+    for f in ('apple.json', 'spotify.json'):
+        ours, r = read(f), git('show', '@{u}:./' + f, ok=False)
+        if ours and r.returncode == 0:
+            try:
+                theirs = json.loads(r.stdout)
+            except ValueError:
+                continue
+            for k, v in theirs.items():
+                if isinstance(v, dict) and isinstance(ours.get(k), dict):
+                    ours[k] = {**v, **ours[k]}
+            write(f, ours)
+    for f in ('new.json', 'links.json', 'apple.json', 'spotify.json', EXCEL):
         if (HERE / f).exists():
             git('add', '--', f)
     if git('diff', '--cached', '--quiet', ok=False).returncode == 0:
@@ -609,7 +815,7 @@ def save(message):
         if git('push', ok=False).returncode == 0:
             return print('Saved: ' + message)
         time.sleep(QUICK * 3 * (k + 1))
-        r = git('pull', '--rebase', ok=False)
+        r = git('pull', '--rebase', '-X', 'theirs', ok=False)
         if r.returncode:
             git('rebase', '--abort', ok=False)
             print(r.stderr)
@@ -620,7 +826,7 @@ if __name__ == '__main__':
     todo = sys.argv[1] if len(sys.argv) > 1 else ''
     if todo == 'save':
         save(sys.argv[2] if len(sys.argv) > 2 else 'Jukebox updated')
-    elif todo in ('new', 'excel', 'links', 'apple'):
-        {'new': new_songs, 'excel': excel, 'links': links, 'apple': apple}[todo]()
+    elif todo in ('new', 'excel', 'links', 'apple', 'spotify'):
+        {'new': new_songs, 'excel': excel, 'links': links, 'apple': apple, 'spotify': spotify}[todo]()
     else:
         sys.exit(__doc__)
