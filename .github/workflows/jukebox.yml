@@ -25,7 +25,7 @@ concurrency:
 jobs:
   care:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 340
     env:
       YOUTUBE_KEY: ${{ secrets.YOUTUBE_KEY }}
     steps:
@@ -53,6 +53,12 @@ jobs:
           python3 "$J" links
           python3 "$J" excel
           python3 "$J" save "Links checked"
+
+      - name: Find the Apple Music links
+        if: always() && github.event_name != 'workflow_run'
+        run: |
+          python3 "$J" apple
+          python3 "$J" save "Apple Music links found"
 
       - name: Refresh the website
         if: always()
