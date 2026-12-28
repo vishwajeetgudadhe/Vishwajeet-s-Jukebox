@@ -4,6 +4,7 @@
   python3 jukebox.py new      newest songs from the living favourites   -> new.json
   python3 jukebox.py excel    the whole library as a workbook           -> My jukebox library.xlsx
   python3 jukebox.py links    YouTube videos that are gone              -> links.json
+  python3 jukebox.py apple    each song's own page on Apple Music       -> apple.json
   python3 jukebox.py save "message"   commits whatever changed
 
 Only names and links are kept. Needs nothing but Python.
@@ -112,7 +113,7 @@ def library(d):
     known = {}
     for n in N:
         known.setdefault(akey(n), n)
-    out = []
+    out, heard = [], d.get('heard') or {}
 
     def put(i, t, a, f, y, where, m, v, sp, at=0, x=0, own=None):
         if own:
@@ -127,7 +128,9 @@ def library(d):
         ly = words.get(i) or ly
         st = notes.get(i) or {}
         v = dead.get(v, v) if v else ''
-        out.append(dict(id=i, t=t, a=a or '', f=f or '', y=y or cy or 0, ly=ly or ('Instrumental' if i in nol else ''), mu=mu, p=moves.get(i) or where, m=m, v=v, sp=sp or '', at=at, x=x, s=st.get('s') or 0, n=st.get('n') or ''))
+        h = heard.get(i) or [0]
+        sp = sp or (h[1] if len(h) > 1 else '')
+        out.append(dict(h=h[0], id=i, t=t, a=a or '', f=f or '', y=y or cy or 0, ly=ly or ('Instrumental' if i in nol else ''), mu=mu, p=moves.get(i) or where, m=m, v=v, sp=sp or '', at=at, x=x, s=st.get('s') or 0, n=st.get('n') or ''))
     for x in d['library']:
         put(x[0], x[1], x[2], x[3], 0, fpath(x[4]), x[5], x[8], x[9])
     S, had = d.get('starter') or {'p': [], 's': []}, {akey(short(p.get('t', ''))) + '|' + akey(lead(p.get('a'))) for p in picks.values()}
@@ -343,9 +346,9 @@ def excel():
 
     def line(s):
         at = datetime.datetime.fromtimestamp(s['at'] / 1000, IST).date() if s['at'] else ''
-        return [short(s['t']), s['a'], s['f'], s['y'] or '', s['ly'], ', '.join(s['mu']), s['p'], MOODS[s['m']] if isinstance(s['m'], int) and 0 <= s['m'] < 16 else '', s['s'] or '', s['n'], at,
+        return [short(s['t']), s['a'], s['f'], s['y'] or '', s['ly'], ', '.join(s['mu']), s['p'], MOODS[s['m']] if isinstance(s['m'], int) and 0 <= s['m'] < 16 else '', s['s'] or '', s['n'], at, s['h'] or '',
                 ('https://open.spotify.com/track/' + s['sp'],) if s['sp'] else '', ('https://www.youtube.com/watch?v=' + s['v'],) if s['v'] else '']
-    H, W = ['Song', 'Singer', 'Album or film', 'Year', 'Words by', 'Music by', 'Folder', 'Mood', 'Stars', 'Note', 'Added on', 'Spotify', 'YouTube'], [34, 34, 28, 8, 22, 26, 48, 16, 8, 28, 13, 10, 10]
+    H, W = ['Song', 'Singer', 'Album or film', 'Year', 'Words by', 'Music by', 'Folder', 'Mood', 'Stars', 'Note', 'Added on', 'Spotify plays', 'Spotify', 'YouTube'], [34, 34, 28, 8, 22, 26, 48, 16, 8, 28, 13, 13, 10, 10]
     order = sorted(mine, key=lambda s: (s['p'], fold(s['t']), s['id']))
     ly = collections.Counter(s['ly'] for s in mine if s['ly'] and s['ly'] not in ('Traditional', 'Instrumental'))
     tabs = [('Library', sheet(H, W, [line(s) for s in order])), ('Added by you', sheet(H, W, [line(s) for s in sorted((s for s in mine if s['at']), key=lambda s: (-s['at'], s['id']))])),
@@ -494,11 +497,109 @@ def links():
 
 
 # ---------- saving ----------
+# ---------- 4. each song's own page on Apple Music ----------
+def twin(a, b):
+    """the same title, or a short title that is part of a longer first line"""
+    a, b = [' '.join(filter(None, (akey(w) for w in re.split(r'[^\w]+', short(t))))) for t in (a, b)]
+    if not a or not b:
+        return 0
+    if a.replace(' ', '') == b.replace(' ', ''):
+        return 2
+    a, b = (a, b) if len(a) > len(b) else (b, a)
+    return 1 if len(b) >= 5 and len(a.split()) >= 3 and ' %s ' % b in ' %s ' % a else 0
+
+
+def apple():
+    start, limit = time.time(), float(os.environ.get('APPLE_MINUTES', '170')) * 60
+    d, old = load(), read('apple.json') or {}
+    mine, by, tried = library(d), old.get('by', {}), old.get('tried', {})
+    ids, day = {s['id'] for s in mine}, int(time.time() // 86400)
+    by = {i: v for i, v in by.items() if i in ids}
+    tried = {k: t for k, t in tried.items() if day - t < 45}
+    film = {}
+    for s in mine:
+        m = re.match(r'(.+) \((\d{4})\)$', s['p'].split(' > ')[-1])
+        film[s['id']] = bare(s['f']) or (m[1] if m else '')
+    first, left = len(by), {s['id']: s for s in mine if s['id'] not in by}
+    asked = down = 0
+    saved = time.time()
+
+    def keep():
+        write('apple.json', {'v': 1, 'at': now().isoformat(timespec='seconds'), 'by': by, 'tried': tried})
+
+    def go(key, group, **q):
+        nonlocal asked, down, saved
+        if key in tried or down > 5 or time.time() - start > limit:
+            return
+        try:
+            j = ask(ITUNES, {'country': 'IN', 'media': 'music', 'entity': 'song', 'limit': 200, **q}, wait=25)
+            down = 0
+        except Gone as x:
+            down += 1
+            return print('  %s: %s' % (q['term'], x), flush=True)
+        finally:
+            asked += 1
+            time.sleep(QUICK * 3.1)
+        rows = [r for r in j.get('results', []) if r.get('trackId') and r.get('collectionId') and r.get('trackName')]
+        for s in group:
+            best, top = None, 0
+            who, f = [k for k in (akey(n) for n in names(s['a']) + s['mu']) if len(k) > 2], akey(film[s['id']])
+            for r in rows:
+                t = twin(s['t'], r['trackName'])
+                if not t:
+                    continue
+                album, singers = str(r.get('collectionName') or ''), akey(r.get('artistName'))
+                if NOTNEW.search(r['trackName'] + ' ' + album) and not NOTNEW.search(s['t']):
+                    odd = 1.5
+                else:
+                    odd = 0
+                w, al = any(k in singers for k in who), bool(f) and (akey(bare(album)) == f or f in akey(r['trackName'] + ' ' + album) and len(f) > 4)
+                if not (w or al) or t == 1 and not w:
+                    continue
+                v = 3 * w + 2 * al + t - odd
+                if v > top:
+                    best, top = r, v
+            if best:
+                by[s['id']] = '%d.%d' % (best['collectionId'], best['trackId'])
+                left.pop(s['id'], None)
+        tried[key] = day
+        if asked % 100 == 0:
+            print('%d questions, %d songs with a link' % (asked, len(by)), flush=True)
+        if time.time() - saved > 1200:
+            saved = time.time()
+            keep()
+            if os.environ.get('GITHUB_ACTIONS'):
+                try:
+                    save('Apple Music links found')
+                except (SystemExit, subprocess.CalledProcessError):
+                    pass
+
+    def groups(of):
+        g = {}
+        for s in left.values():
+            for k in of(s):
+                g.setdefault(k, []).append(s)
+        # what you collected yourself counts first
+        return sorted(g.items(), key=lambda x: -sum(.2 if s['x'] else 1 for s in x[1]))
+    for f, g in groups(lambda s: [film[s['id']]] if film[s['id']] else []):
+        if len(g) > 1:
+            go('f|' + akey(f), g, term=f, attribute='albumTerm')
+    for a, g in groups(lambda s: names(s['a'])[:2]):
+        g = [s for s in g if s['id'] in left]
+        if len(g) > 2:
+            go('a|' + akey(a), g, term=a, attribute='artistTerm')
+    for s in sorted(left.values(), key=lambda s: (s['x'], -s['s'], -s['at'])):
+        if s['id'] in left:
+            go(s['id'], [s], term=(short(s['t']) + ' ' + (lead(s['a']) or film[s['id']])).strip(), limit=25)
+    keep()
+    tell('**Apple Music:** %d of %d songs have their own link, %d of them found now.%s' % (len(by), len(mine), len(by) - first, ' Apple stopped answering, so the rest waits for the next run.' if down > 5 else ' The rest continues in the next run.' if time.time() - start > limit else ''))
+
+
 def save(message):
     git = lambda *a, ok=True: subprocess.run(['git', *a], cwd=HERE, check=ok, capture_output=True, text=True)
     git('config', 'user.name', 'My jukebox')
     git('config', 'user.email', 'actions@users.noreply.github.com')
-    for f in ('new.json', 'links.json', EXCEL):
+    for f in ('new.json', 'links.json', 'apple.json', EXCEL):
         if (HERE / f).exists():
             git('add', '--', f)
     if git('diff', '--cached', '--quiet', ok=False).returncode == 0:
@@ -519,7 +620,7 @@ if __name__ == '__main__':
     todo = sys.argv[1] if len(sys.argv) > 1 else ''
     if todo == 'save':
         save(sys.argv[2] if len(sys.argv) > 2 else 'Jukebox updated')
-    elif todo in ('new', 'excel', 'links'):
-        {'new': new_songs, 'excel': excel, 'links': links}[todo]()
+    elif todo in ('new', 'excel', 'links', 'apple'):
+        {'new': new_songs, 'excel': excel, 'links': links, 'apple': apple}[todo]()
     else:
         sys.exit(__doc__)
