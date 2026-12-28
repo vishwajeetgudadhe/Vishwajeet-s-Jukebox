@@ -338,9 +338,7 @@ const hear=s=>{const b=E('button',{cls:'back',type:'button','aria-label':'Hear '
     if(!o){li.append(E('div',{cls:'strip'},buttons(s)));b.setAttribute('aria-expanded','true')}};return b};
 /* up to fifty in a row on YouTube; none comes back until the whole choice has played */
 let played=new Set(get('moodshuffle.played',[]));
-/* where a row of songs opens: YouTube until the person has seen a list open in YouTube Music ('' = not known yet) */
-let ROWON=get('jukebox.rowon','');const rowName=()=>ROWON==='music'?'YouTube Music':'YouTube';
-const rowUrl=l=>`https://${ROWON==='music'?'music':'www'}.youtube.com/watch_videos?video_ids=`+l.map(vid).join(',');
+const rowName=()=>'YouTube', rowUrl=l=>'https://www.youtube.com/watch_videos?video_ids='+l.map(vid).join(',');
 function fifty(list){const sv=new Set(),a=shuffle(list.filter(s=>vid(s)&&!sv.has(vid(s))&&sv.add(vid(s))));let l=a.filter(s=>!played.has(vid(s)));if(l.length<Math.min(50,a.length)){a.forEach(s=>played.delete(vid(s)));l=a}const r=l.slice(0,50);r.forEach(s=>played.add(vid(s)));put('moodshuffle.played',[...played]);return r}
 function rowButton(list,cls='btn fill',inOrder){
   const q=E('a',{cls,...out}),load=()=>{const z=inOrder?list.filter(vid).slice(0,50):fifty(list);if(z.length){q.href=rowUrl(z);q.textContent=z.length===1?'Play 1 song on '+rowName():`Play ${z.length} in a row on ${rowName()}`}else q.hidden=true};load();if(!inOrder)q.onclick=()=>setTimeout(load,1500);return q}
@@ -552,7 +550,7 @@ function card(s,o={}){
   const act=own1?[E('button',{cls:'no',type:'button',onclick:()=>editSheet(s)},'Change folder'),!o.sheet&&E('button',{cls:'add',type:'button',onclick:()=>advance(1)},'Next song')]
     :[E('button',{cls:'no',type:'button',onclick:()=>{skip([s.id]);o.sheet?dlg.close():advance(1)}},'Not for me'),E('button',{cls:'lt',type:'button',onclick:()=>{giveTime(s);o.sheet?dlg.close():advance(1)}},'Later'),!o.sheet&&E('button',{cls:'nx',type:'button',onclick:()=>advance(1)},'Next'),E('button',{cls:'add',type:'button',onclick:e=>keep(s,c,e.currentTarget,o)},o.sheet?'Add to library':'Add')];
   const tl=topLine(s);
-  c.append(cl,E('div',{cls:'panel'},tl.length>0&&E('p',{cls:'path'},tl),E('h1',{text:t}),byLine(s),creditLine(s),E('p',{cls:'why',text:why(s)}),buttons(s),own1&&starRow(s),doors(s),f[1]&&E('p',{cls:'fact'},E('b',{text:f[0]+'. '}),f[1]),E('div',{cls:'act'},act)));
+  c.append(cl,E('div',{cls:'panel'},tl.length>0&&E('p',{cls:'path'},tl),E('h1',{text:t}),byLine(s),creditLine(s),E('p',{cls:'why',text:why(s)}),pvText(s,null,'btn',undefined,1),buttons(s),own1&&starRow(s),doors(s),f[1]&&E('p',{cls:'fact'},E('b',{text:f[0]+'. '}),f[1]),E('div',{cls:'act'},act)));
   let pw=0,ph=0;c.paint=()=>{pw=cl.clientWidth;ph=cl.clientHeight;paint(cv,l,num(s.id)%9+1,innerWidth>=820&&!o.sheet?0:4)};
   /* the box settles once the typefaces arrive, so weave again if it moved */
   const ro=new ResizeObserver(()=>{if(!c.isConnected){ro.disconnect();return}if(cl.clientWidth&&(Math.abs(cl.clientWidth-pw)>3||Math.abs(cl.clientHeight-ph)>3))c.paint()});ro.observe(cl);
@@ -662,11 +660,11 @@ function tickList(groups,o={}){
     const k=kept(s.id),box=k?E('span',{cls:'kept',role:'img','aria-label':'In your library'}):E('input',{type:'checkbox','aria-label':'Tick '+s.t});
     if(!k){box.checked=on.has(s.id);box.onchange=()=>{box.checked?on.add(s.id):on.delete(s.id);say()}}
     const y=s.y||cr(s).y,m=(g.meta?g.meta(s):[s.a,s.f&&s.f!==short(s.t)?s.f:'',y||''].filter(Boolean).join(', '))+(k?', yours':'');
-    const li=E('li',{},E('div',{cls:o.num?'trk':COVERS?'tick pic':'tick'},o.num&&E('em',{text:String(i+1)}),E('label',{cls:'bx'},box),!o.num&&thumb(s),E('button',{type:'button',cls:'nm',onclick:()=>songSheet(s)},E('b',{text:short(s.t)}),E('span',{text:m})),hear(s)));
+    const li=E('li',{},E('div',{cls:o.num?'trk':COVERS?'tick pic':'tick'},o.num&&pvBtn(s,()=>g.now||g.l,i+1),E('label',{cls:'bx'},box),!o.num&&pvBtn(s,()=>g.now||g.l),E('button',{type:'button',cls:'nm',onclick:()=>songSheet(s)},E('b',{text:short(s.t)}),E('span',{text:m})),hear(s)));
     li.k=k;return li};
-  for(const g of groups){if(!g.l.length)continue;let n=g.n||30,gl1=g.sort?sorted(g.l,sortNow('songs','new')):g.l;const ul=E('ul',{cls:'rows'}),more=E('button',{cls:'btn',type:'button',style:'width:100%;margin:12px 0 4px'});
+  for(const g of groups){if(!g.l.length)continue;let n=g.n||30,gl1=g.now=g.sort?sorted(g.l,sortNow('songs','new')):g.l;const ul=E('ul',{cls:'rows'}),more=E('button',{cls:'btn',type:'button',style:'width:100%;margin:12px 0 4px'});
     const fill=()=>{const at=ul.children.length;gl1.slice(at,n).forEach((s,j)=>{const li=row(s,at+j,g);ul.append(li);rows.push({s,i:at+j,g,li})});const left=g.l.length-n;more.hidden=left<=0;more.textContent=`Show ${Math.min(left,40)} more`};more.onclick=()=>{n+=40;fill()};
-    root.append(...[g.h&&E('h2',{},g.href?E('a',{href:g.href,text:g.h}):g.h),g.p&&E('p',{text:g.p}),g.sort&&g.l.length>5&&sortBar('songs','new',k=>{gl1=sorted(g.l,k);for(let i=rows.length-1;i>=0;i--)if(rows[i].g===g)rows.splice(i,1);n=g.n||30;ul.replaceChildren();fill()}),ul,more].filter(Boolean));fill()}
+    root.append(...[g.h&&E('h2',{},g.href?E('a',{href:g.href,text:g.h}):g.h),g.p&&E('p',{text:g.p}),g.l.length>1&&pvAll(()=>g.now||g.l),g.sort&&g.l.length>5&&sortBar('songs','new',k=>{gl1=g.now=sorted(g.l,k);for(let i=rows.length-1;i>=0;i--)if(rows[i].g===g)rows.splice(i,1);n=g.n||30;ul.replaceChildren();fill()}),ul,more].filter(Boolean));fill()}
   root.sync=()=>{for(const r of rows)if(r.li.k!==kept(r.s.id)){if(kept(r.s.id))on.delete(r.s.id);const li=row(r.s,r.i,r.g);r.li.replaceWith(li);r.li=li}say()};
   b.onclick=()=>{const ids=[...on];on.clear();if(add(ids))roll();root.sync()};
   return [root,bar];
@@ -675,11 +673,12 @@ const newOnly=l=>l.filter(s=>!skips.has(s.id)&&!kept(s.id));
 const notSet=l=>l.filter(s=>!skips.has(s.id));
 
 /* ---------- Explore ---------- */
-const WAYS=[['','Atlas'],['genres','Genres'],['moods','Moods'],['world','World'],['time','Time'],['albums','Albums'],['voices','Voices'],['paths','Paths'],['mix','Mix'],['new','New songs'],['tonight','Tonight'],['radio','Radio'],['today','Today']];
-const ways=(k,h,p)=>[E('nav',{cls:'ways w','aria-label':'Ways to explore'},WAYS.map(([i,n])=>E('a',{href:'#explore'+(i&&'/'+i),'aria-current':i===k?'page':null},n))),seek(),h&&E('header',{cls:'top sm w'},E('h1',{text:h}),p&&E('p',{text:p}))].filter(Boolean);
+const WAYS=[['','Atlas'],['genres','Genres'],['moods','Moods'],['world','World'],['time','Time'],['albums','Albums'],['voices','Voices'],['poets','Poets'],['paths','Paths'],['mix','Mix'],['new','New songs'],['tonight','Tonight'],['radio','Radio'],['today','Today']];
+const ways=(k,h,p)=>[E('nav',{cls:'ways w','aria-label':'Ways to explore'},WAYS.map(([i,n])=>E('a',{href:i==='poets'?'#lyricists/poets':'#explore'+(i&&'/'+i),'aria-current':i===k?'page':null},n))),seek(),h&&E('header',{cls:'top sm w'},E('h1',{text:h}),p&&E('p',{text:p}))].filter(Boolean);
 function drawExplore(k='',val=''){
   const v=$('v-explore');
   if(!ready.all){v.replaceChildren(E('header',{cls:'top w'},E('h1',{text:'Explore'}),E('p',{text:ready.fail?'This part did not load. Check your connection and open the page again.':'Unrolling the cloth…'})));return}
+  if(k==='poets'){location.replace('#lyricists/poets');return}
   if(k==='g')return drawGenre(v,val);if(k==='moods')return drawMoods(v,val);if(k==='world')return drawWorld(v,val);if(k==='time')return drawTime(v,val);if(k==='albums')return drawAlbums(v);if(k==='album')return drawAlbum(v,val);
   if(k==='voices')return drawVoices(v,val);if(k==='paths')return drawPaths(v,val);if(k==='mix')return drawMix(v);if(k==='tonight')return drawTonight(v);if(k==='new')return drawNew(v);if(k==='genres')return drawGenres(v);if(k==='genre')return drawSub(v,val);if(k==='radio')return drawRadio(v);if(k==='today')return drawToday(v);if(k==='like')return drawLike(v,val);if(k==='who')return drawWho(v,decodeURIComponent(val));
   drawAtlas(v);
@@ -689,6 +688,8 @@ const nightDye=()=>['#24102e',...GEN.flatMap(g=>{const l=glook(g);return gn[g.i]
 const nightFn=([W1,H1])=>{const n=GEN.length,cols=Math.max(1,Math.round(Math.sqrt(n*W1/H1))),rows=Math.ceil(n/cols),cw=W1/cols,ch=H1/rows;
   return (x,y)=>{const c=Math.floor(x/cw),r=Math.floor(y/ch),i=r*cols+c;if(i>=n)return 0;const u=x-Math.floor(c*cw),v=y-Math.floor(r*ch),a=Math.floor((c+1)*cw)-Math.floor(c*cw),b=Math.floor((r+1)*ch)-Math.floor(r*ch);if(u===a-1||v===b-1)return 0;const p=Math.abs(u-(a-2)/2),q=Math.abs(v-(b-2)/2),k=i%4;
     return 1+i*2+((k===0?p+q<Math.min(a,b)/2.6:k===1?Math.max(p,q)<Math.min(a,b)/5:k===2?md(u+v,4)<2:p<1.1||q<1.1)?1:0)}};
+/* a taste of one kind of music: what is new to the person first */
+const genTaste=g=>{const l=notSet(genSongs(g));return [...l.filter(s=>!kept(s.id)),...l.filter(s=>kept(s.id))].slice(0,8)};
 /* the atlas is also the map of a taste: cloth is dyed where songs are kept, dark where there are none */
 function drawAtlas(v){
   const known=GEN.filter(g=>gn[g.i]).length;
@@ -697,7 +698,7 @@ function drawAtlas(v){
     const near1=edge(),far1=edge(1),l=set.str>=4?[...near1.slice(0,2),...far1]:near1.slice(0,8),seen1=new Set(),pick=[];
     for(const g of mixed(l,day()+set.str))if(!seen1.has(g.fam)||l.length<6){seen1.add(g.fam);pick.push(g);if(pick.length===4)break}
     next.replaceChildren(...pick.map(g=>{const d=g.adj.map(x=>GEN[GID.get(x)]).sort((a,b)=>gn[b.i]-gn[a.i])[0],l=glook(g);
-      return dress(E('a',{cls:'fold',href:'#explore/g/'+g.id},cloth(cv=>paint(cv,l,3)),E('span',{cls:'lb'},E('b',{text:g.name}),E('span',{text:gn[d.i]>=5?'Next to '+d.name:g.city}))),l)}))};
+      return dress(E('a',{cls:'fold',href:'#explore/g/'+g.id},cloth(cv=>paint(cv,l,3)),E('span',{cls:'lb'},E('b',{text:g.name}),E('span',{text:gn[d.i]>=5?'Next to '+d.name:g.city}))),l)}).map((t,i)=>pvOver(t,pick[i].name,()=>genTaste(pick[i]))))};
   const dialNow=()=>{dial.replaceChildren(E('div',{role:'group','aria-label':'How far from home'},[1,2,3,4,5].map(i=>E('button',{type:'button','aria-label':`${i} of 5, ${LEVEL[i-1][0]}`,'aria-pressed':String(i===set.str),cls:i<=set.str?'on':'',onclick:()=>{setStretch(i);dialNow();doorsNow()}},E('i')))),E('b',{text:LEVEL[set.str-1][0]}))};
   dialNow();doorsNow();
   const quilt=FAM.map(([f,n])=>{const gs=GEN.filter(g=>g.fam===f).sort((a,b)=>gn[b.i]-gn[a.i]||a.i-b.i),h=gs.filter(g=>gn[g.i]).length;
@@ -756,13 +757,16 @@ function drawTime(v,val){
   v.replaceChildren(...ways('time'),
     E('div',{cls:'w'},E('nav',{cls:'eras','aria-label':'Decades'},ERA.map((x,i)=>E('a',{href:'#explore/time/'+i,'aria-current':i===e?'page':null,'aria-label':`${x[0]}, you keep ${ownE[i]||0}`},E('i',{style:`height:${Math.max(4,Math.round(78*Math.sqrt((ownE[i]||0)/max)))}px`}),x[1]))),
       E('div',{cls:'huge',text:name}),E('p',{style:'font-size:18px;max-width:46ch;margin:6px 0 4px',text:line}),E('p',{style:'font-weight:600;margin-bottom:18px;color:#e2d3ec',text:ownE[e]?`You keep ${fmt(ownE[e])} songs from then.`:'You keep nothing from then yet.'})),
-    body(E('div',{cls:'acts',style:'margin-top:0'},rowButton(all),E('button',{cls:'btn',type:'button',onclick:()=>playList(name,all,1)},'One by one'),E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(name,all)},'Make a playlist')),...tickList(gs)));
+    body(E('div',{cls:'acts',style:'margin-top:0'},rowButton(all),E('button',{cls:'btn',type:'button',onclick:()=>playList(name,all,1)},'One by one'),E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(name,all)},'Send to Spotify')),...tickList(gs)));
 }
 
 /* ---------- albums ---------- */
 const sleeveLook=(k,g)=>g>=0?glook(GEN[g]):PALS[num(k)%PALS.length];
 const keptOf=ids=>ids.filter(kept).length;
-const sleeve=(href,t,sub,l,k,as)=>E('a',{cls:'sleeve',href},wall(E('span',{cls:'c',style:'display:block'},cloth(cv=>paint(cv,l,num(t)%9+1,0,0,3,2))),as),E('b',{text:t}),E('span',{text:sub}),k&&E('span',{text:k}));
+/* the songs of an album tile, the best loved first, five at most */
+const tileSongs=async ref=>{if(ref[0]==='w'){const w=WCL[+ref.slice(1)];return w?w[6].map(i=>by.get(i)).filter(Boolean).slice(0,5):[]}const a=await album(+ref.slice(1));return [...a.songs].sort((x,y)=>(y.r||0)-(x.r||0)).slice(0,5)};
+const sleeve=(href,t,sub,l,k,as)=>{const a=sleeve0(href,t,sub,l,k,as),m=/album\/([hw]\d+)$/.exec(href);return m?pvOver(a,t,()=>tileSongs(m[1])):a};
+const sleeve0=(href,t,sub,l,k,as)=>E('a',{cls:'sleeve',href},wall(E('span',{cls:'c',style:'display:block'},cloth(cv=>paint(cv,l,num(t)%9+1,0,0,3,2))),as),E('b',{text:t}),E('span',{text:sub}),k&&E('span',{text:k}));
 const HK2=['suzani','ikat','quilt','swing','jaal','ajrakh','damask','phulkari','leheriya','kantha','jamdani','temple','paithani','mashru','bandhani'];
 const hindiLook=t=>({...PALS[num(t)%PALS.length],k:HK2[num(t+'x')%HK2.length]});
 function drawAlbums(v){
@@ -843,7 +847,7 @@ function drawMix(v){
     const any=Object.entries(M).some(([k,x])=>k!=='w'&&x!==''),o=l.map(s=>[near(s)+Math.random()*2.5,s]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]);
     cntL.textContent=!l.length?'Nothing fits all of that. Loosen one of them.':l.length===1?'1 song fits':`${fmt(l.length)} songs fit`;
     const nm=[M.l,M.m!==''&&FE.get(M.m).n,M.t!==''&&THEMES[M.t],M.o&&ORG.find(x=>x[0]===M.o)[1],M.e!==''&&ERA[M.e][0]].filter(Boolean).join(', ')||'My mix';
-    res.replaceChildren(...(l.length?[E('div',{cls:'acts'},rowButton(o),E('button',{cls:'btn',type:'button',onclick:()=>playList(nm,o)},'One by one'),E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(nm,o)},'Make a playlist')),...tickList([{l:any?o:o.slice(0,60),n:30}])]:[]));
+    res.replaceChildren(...(l.length?[E('div',{cls:'acts'},rowButton(o),E('button',{cls:'btn',type:'button',onclick:()=>playList(nm,o)},'One by one'),E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(nm,o)},'Send to Spotify')),...tickList([{l:any?o:o.slice(0,60),n:30}])]:[]));
   }
   v.replaceChildren(...ways('mix','Mix','Say what you want. Leave the rest as Any.'),
     body(E('div',{cls:'sels'},sel('m','Mood',FEEL.map(f=>[f[0],f[1]])),sel('t','About',THEMES.map((m,i)=>[i,m])),sel('o','From',ORG),sel('e','Years',ERA.map((x,i)=>[i,x[0]])),E('div',{style:'grid-column:1/-1'},sel('l','Words by',ps))),seg3,cntL,res));run();
@@ -859,10 +863,10 @@ function evening(){
 function drawTonight(v){
   if(spinN.d!==day())spinN={d:day(),n:0};const set7=evening(),l=set7.map(x=>x.s),L0=CL.ghazal;
   const steps=E('ol',{cls:'steps3'},E('li',{text:'Say “Alexa, connect to my phone”. The first time, say “Alexa, pair” and pick the Echo in your phone’s Bluetooth list.'}),E('li',{text:'Tap Play the evening. All seven play in a row, through the Echo.'}),E('li',{},'Or keep it: ',E('button',{type:'button',style:'text-decoration:underline;font-weight:600;min-height:44px',onclick:()=>playlistSheet('Tonight',l)},'make it a playlist'),' and ask Alexa for it by name.'));
-  const root=E('ul',{cls:'setl'},set7.map((x,i)=>{const s=x.s,k=kept(s.id);return E('li',{cls:COVERS?'pic':null},E('em',{text:String(i+1)}),thumb(s),E('button',{type:'button',onclick:()=>songSheet(s)},E('b',{text:short(s.t)}),E('span',{},E('span',{text:s.a}),E('span',{style:'color:var(--text)',text:x.w}))),k?E('span',{cls:'mt',style:'font-weight:600;color:var(--soft)',text:'Yours'}):E('button',{cls:'back',type:'button',style:'text-decoration:underline',onclick:e=>{const b=e.currentTarget;if(add([s.id])){roll();b.textContent='Added';b.disabled=true}}},'Add'))}));
+  const root=E('ul',{cls:'setl'},set7.map((x,i)=>{const s=x.s,k=kept(s.id);return E('li',{cls:COVERS?'pic':null},E('em',{text:String(i+1)}),pvBtn(s,()=>l),E('button',{type:'button',onclick:()=>songSheet(s)},E('b',{text:short(s.t)}),E('span',{},E('span',{text:s.a}),E('span',{style:'color:var(--text)',text:x.w}))),k?E('span',{cls:'mt',style:'font-weight:600;color:var(--soft)',text:'Yours'}):E('button',{cls:'back',type:'button',style:'text-decoration:underline',onclick:e=>{const b=e.currentTarget;if(add([s.id])){roll();b.textContent='Added';b.disabled=true}}},'Add'))}));
   v.replaceChildren(...ways('tonight'),...headOf(L0,5,E('h1',{text:'Seven songs, about half an hour'}),E('p',{cls:'line',text:'It starts at home, wanders off, and brings you back.'}),
       E('div',{cls:'acts'},E('a',{cls:'go',href:rowUrl(l),...out},'Play the evening'),E('button',{cls:'btn',type:'button',onclick:()=>{spinN.n++;put('jukebox.tonight',spinN);drawTonight(v)}},'Another evening'),E('button',{cls:'btn',type:'button',onclick:stretchSheet},'How far from home'))),
-    body(root,E('h2',{text:'On your Echo'}),steps));
+    body(pvAll(()=>l),root,E('h2',{text:'On your Echo'}),steps));
 }
 
 /* ---------- more like this ---------- */
@@ -892,8 +896,8 @@ function drawWho(v,name){
   const role={s:0,m:0,l:0},co=new Map(),hit=s=>{const c=cr(s);let h=0;const sn=names(s.a);if(sn.some(n=>akey(n)===k)){role.s++;h=1}if(c.mu.some(n=>akey(n)===k)){role.m++;h=1}if(c.ly&&akey(c.ly)===k){role.l++;h=1}if(h)for(const [n,r] of [...sn.map(n=>[n,'sang']),...c.mu.map(n=>[n,'composed']),...(c.ly?[[c.ly,'wrote']]:[])])if(akey(n)!==k){const o=co.get(akey(n))||{n,c:0,r:{}};o.c++;o.r[r]=(o.r[r]||0)+1;co.set(akey(n),o)}return h};
   const have=mine.filter(hit),nw=[...by.values()].filter(s=>free(s)&&!s.k2&&hit(s)).sort((a,b)=>(b.r||0)-(a.r||0)||near(b)-near(a));
   const l=PALS[num(k)%PALS.length],top=[...co.values()].sort((a,b)=>b.c-a.c).slice(0,8),did=[role.s&&'sings',role.m&&'composes',role.l&&'writes'].filter(Boolean);
-  v.replaceChildren(...headOf({...l,k:HK2[num(k)%HK2.length]},3,backBtn(),portrait(name,'big',1,1),E('h1',{text:name}),E('p',{cls:'line',text:did.length?did.join(', ')[0].toUpperCase()+did.join(', ').slice(1)+'.':''}),E('p',{cls:'facts2'},E('span',{text:have.length?`You keep ${fmt(have.length)}`:'None kept yet'}),E('span',{text:nw.length?`${fmt(nw.length)} new to you here`:''})),
-      E('div',{cls:'acts'},rowButton([...nw,...have],'go'),E('button',{cls:'btn',type:'button',onclick:()=>addSheet({q:name})},'Add songs'),nw.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playList(name,nw,1)},'One by one'),have.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(name,[...have,...nw])},'Make a playlist'))),
+  v.replaceChildren(...headOf({...l,k:HK2[num(k)%HK2.length]},3,backBtn(),portrait(name,'big',1,1),E('h1',{text:name}),PINFO.has(k)?E('p',{cls:'line',text:[poetYears(PINFO.get(k)),PINFO.get(k).line].join('. ')}):E('p',{cls:'line',text:did.length?did.join(', ')[0].toUpperCase()+did.join(', ').slice(1)+'.':''}),E('p',{cls:'facts2'},E('span',{text:have.length?`You keep ${fmt(have.length)}`:'None kept yet'}),E('span',{text:nw.length?`${fmt(nw.length)} new to you here`:''})),
+      E('div',{cls:'acts'},rowButton([...nw,...have],'go'),E('button',{cls:'btn',type:'button',onclick:()=>addSheet({q:name})},'Add songs'),nw.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playList(name,nw,1)},'One by one'),have.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(name,[...have,...nw])},'Send to Spotify'))),
     body(top.length>1&&[E('h2',{text:'Worked with'}),E('p',{text:'Counted over the songs in this app.'}),bars(top.map(o=>[o.n,o.c]),'#c2185b')],...tickList([{h:'New to you',l:nw,n:20},{h:'In your library',l:have,n:10,sort:1}])));
 }
 /* ---------- Lyricists: every name woven in its own script ---------- */
@@ -913,18 +917,16 @@ const lstat=p=>ownL.get(p.w)||0;
 function drawLyricists(k='',val=''){
   const v=$('v-lyricists');
   if(!ready.all||!NAMES){v.replaceChildren(E('header',{cls:'top w'},E('h1',{text:'Lyricists'}),E('p',{text:ready.fail?'This part did not load. Check your connection and open the page again.':'Threading the loom…'})));return}
+  if(k==='poets')return drawPoets(v);
   if(k==='n'&&MORE[+val])return drawPen(v,MORE[+val]);
-  if(k==='w'){let n=val;try{n=decodeURIComponent(val)}catch{}const p=TEN.find(p=>p.w===n)||poet(n);if(p)return drawPen(v,p)}
+  if(k==='w'){let n=val;try{n=decodeURIComponent(val)}catch{}const p=TEN.find(p=>p.w===n)||poet(n);if(p)return drawPen(v,p);if(n){location.replace('#explore/who/'+encodeURIComponent(n));return}}
   const all=[...POETS,...TEN],p=POETS.find(p=>p.k===k);if(p)return drawPen(v,p);
-  const PG='Poets, sung',PS=new Set(POETSUNG.map(akey)),rest=E('div',{cls:'w dk',style:'padding-bottom:26px'}),grp=['All','Ten or more',PG,...new Set(all.map(p=>p.where).filter(Boolean))],list=E('div',{cls:'plates'}),chips=E('div',{cls:'chips w',role:'group','aria-label':'Show'}),known=all.filter(p=>lstat(p)).length;
+  const grp=['All','Ten or more',...new Set(all.map(p=>p.where).filter(Boolean))],list=E('div',{cls:'plates'}),chips=E('div',{cls:'chips w',role:'group','aria-label':'Show'}),known=all.filter(p=>lstat(p)).length;
   const fill=()=>{chips.replaceChildren(...grp.map(g=>E('button',{type:'button','aria-pressed':String(g===lgrp),onclick:()=>{lgrp=g;fill()}},g)));
-    list.replaceChildren(...all.map((p,i)=>[p,i]).filter(([p])=>lgrp==='All'||(lgrp==='Ten or more'?lstat(p)>=10:lgrp===PG?PS.has(akey(p.w)):p.where===lgrp)).sort((a,b)=>lsort==='az'?words1(a[0].n,b[0].n):lsort==='few'?lstat(a[0])-lstat(b[0])||a[1]-b[1]:lsort==='born'?(+(a[0].yr||'9999').slice(0,4))-(+(b[0].yr||'9999').slice(0,4)):lstat(b[0])-lstat(a[0])||a[1]-b[1]).map(([p,i])=>{const c=lstat(p);
-      return E('a',{cls:'plate',href:'#lyricists/'+p.k,'aria-label':`${p.n}, ${c?'you keep '+c:'none kept yet'}`},E('span',{cls:'c',style:'display:block'},cloth(cv=>paint(cv,{c:LPAL[i%8]},2,0,plateFn(p.k,p.n,i),1.5,2))),E('span',{cls:'n'},portrait(p.n,'sm',own.has(akey(p.w))),E('b',{text:p.n}),E('i',{text:c?`You keep ${fmt(c)}`:'New to you'})))}));
-    /* poets whose poems were set to music, a song or two each */
-    rest.hidden=lgrp!==PG;if(!rest.hidden){const has=new Set(all.map(p=>akey(p.w))),m=new Map();for(const s of mine){const n=cr(s).ly;if(!n||!PS.has(akey(n))||has.has(akey(n)))continue;const o=m.get(n)||m.set(n,{c:0,w:langOf(s)==='English and world'}).get(n);o.c++}
-      const l=[...m].sort((a,b)=>lsort==='many'?b[1].c-a[1].c||words1(a[0],b[0]):words1(a[0],b[0]));rest.replaceChildren(...[['Poets of India and Pakistan',l.filter(x=>!x[1].w)],['Poets of the world',l.filter(x=>x[1].w)]].flatMap(([h,z])=>z.length?[E('h2',{text:h}),E('div',{cls:'chips',style:'margin-top:6px'},z.map(([n,o])=>E('a',{href:whoHref(n)},o.c>1?`${n}, ${o.c}`:n)))]:[]))}};
+    list.replaceChildren(...all.map((p,i)=>[p,i]).filter(([p])=>lgrp==='All'||(lgrp==='Ten or more'?lstat(p)>=10:p.where===lgrp)).sort((a,b)=>lsort==='az'?words1(a[0].n,b[0].n):lsort==='few'?lstat(a[0])-lstat(b[0])||a[1]-b[1]:lsort==='born'?(+(a[0].yr||'9999').slice(0,4))-(+(b[0].yr||'9999').slice(0,4)):lstat(b[0])-lstat(a[0])||a[1]-b[1]).map(([p,i])=>{const c=lstat(p);
+      return E('a',{cls:'plate',href:'#lyricists/'+p.k,'aria-label':`${p.n}, ${c?'you keep '+c:'none kept yet'}`},E('span',{cls:'c',style:'display:block'},cloth(cv=>paint(cv,{c:LPAL[i%8]},2,0,plateFn(p.k,p.n,i),1.5,2))),E('span',{cls:'n'},portrait(p.n,'sm',own.has(akey(p.w))),E('b',{text:p.n}),E('i',{text:c?`You keep ${fmt(c)}`:'New to you'})))}));};
   fill();
-  v.replaceChildren(E('header',{cls:'top w'},E('h1',{text:'Lyricists'}),E('p',{text:`${all.length} people who found the words. You keep songs by ${known} of them. Anyone with ten of your songs joins by themselves.`})),seek('lyricists'),E('div',{cls:'dk'},chips,E('div',{cls:'w'},E('label',{cls:'sorter'},E('span',{text:'Sort lyricists'}),E('select',{'aria-label':'Sort lyricists by',onchange:e=>{lsort=e.target.value;put('jukebox.lsort',lsort);fill()}},[['many','Most kept'],['few','Fewest kept'],['az','Name, A to Z'],['born','Oldest first']].map(([k,n])=>E('option',{value:k,text:n,selected:k===lsort})))))),list,rest,
+  v.replaceChildren(E('header',{cls:'top w'},E('h1',{text:'Lyricists'}),E('p',{text:`${all.length} people who found the words. You keep songs by ${known} of them. Anyone with ten of your songs joins by themselves.`})),duo('Lyricists'),seek('lyricists'),E('div',{cls:'dk'},chips,E('div',{cls:'w'},E('label',{cls:'sorter'},E('span',{text:'Sort lyricists'}),E('select',{'aria-label':'Sort lyricists by',onchange:e=>{lsort=e.target.value;put('jukebox.lsort',lsort);fill()}},[['many','Most kept'],['few','Fewest kept'],['az','Name, A to Z'],['born','Oldest first']].map(([k,n])=>E('option',{value:k,text:n,selected:k===lsort})))))),list,
     MORE.some(m=>!TEN.some(t=>t.w===m.w))&&E('div',{cls:'w dk',style:'padding-bottom:26px'},E('h2',{text:'More names'}),E('div',{cls:'chips',style:'margin-top:6px'},MORE.map((m,i)=>!TEN.some(t=>t.w===m.w)&&E('button',{type:'button',onclick:()=>{location.hash='lyricists/n/'+i}},m.n)))));
 }
 function drawPen(v,p){
@@ -932,7 +934,7 @@ function drawPen(v,p){
   const later1=[...by.values()].filter(s=>s.k2&&free(s)&&cr(s).ly===p.w);
   v.replaceChildren(E('div',{cls:'bigplate'},cloth(cv=>paint(cv,{c:LPAL[i%8]},2,0,plateFn(p.k,p.n,i),2,2))),
     dress(E('div',{cls:'pathbody'},E('div',{cls:'w'},backBtn(),portrait(p.n,'big',own.has(akey(p.w)),1),E('h1',{text:p.n}),E('p',{cls:'facts2'},p.yr&&E('span',{text:/^\d{4}$/.test(p.yr)?'born '+p.yr:p.yr.replace('-',' to ')}),p.where&&E('span',{text:p.where}),E('span',{text:c?`You keep ${fmt(c)}`:'None kept yet'}),E('span',{text:p.tot?`${fmt(p.tot)} songs in Hindi films and albums`:''})),p.line&&E('p',{cls:'line',style:'margin-top:10px',text:p.line}),
-      E('div',{cls:'acts'},rowButton([...nw,...mineL],'go'),E('button',{cls:'btn',type:'button',onclick:()=>addSheet({ly:p.w})},'Add songs'),nw.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playList(p.n,nw,1)},'One by one'),mineL.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(p.n,[...mineL,...nw])},'Make a playlist'),shufBtn(p.n,mineL)))),l),
+      E('div',{cls:'acts'},rowButton([...nw,...mineL],'go'),E('button',{cls:'btn',type:'button',onclick:()=>addSheet({ly:p.w})},'Add songs'),nw.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playList(p.n,nw,1)},'One by one'),mineL.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(p.n,[...mineL,...nw])},'Send to Spotify'),shufBtn(p.n,mineL)))),l),
     body(p.words.length>0&&[E('h2',{text:'Words to listen for'}),E('dl',{cls:'words',style:'margin-bottom:0'},p.words.map(([w,m])=>E('div',{},E('dt',{text:w}),E('dd',{text:m}))))],
       (p.co.length>0||p.wth.length>0)&&E('h2',{text:'Who set the tunes, who sang them'}),p.co.length>0&&E('p',{text:'Counted over every Hindi song I have on file.'}),
       p.co.length>0?[bars(p.co,'#c2185b'),E('div',{style:'height:10px'}),bars(p.si,'#0c4f8a')]:p.wth.length>0&&E('div',{cls:'chips',style:'margin-top:8px;padding-bottom:2px'},p.wth.map(n=>E('a',{href:whoHref(n)},n))),
@@ -1064,7 +1066,7 @@ function drawRadio(v){
   const lines=(o,j)=>txt.replaceChildren(...o.map((t,k)=>E('p',{cls:k===j?'on':'',text:t})));
   async function begin(){
     if(air){if(air.st==='talk'){offAir();start1.textContent='Start the show';return}air.i++;return play1(air)}
-    const a=air={i:0,st:'talk',l};start1.textContent='Stop';try{a.wake=await navigator.wakeLock?.request('screen')}catch{}
+    pvStop();const a=air={i:0,st:'talk',l};start1.textContent='Stop';try{a.wake=await navigator.wakeLock?.request('screen')}catch{}
     if(COVERS){box.hidden=false;setTimeout(()=>sub.scrollIntoView({block:'start',behavior:calm?'auto':'smooth'}),60);box.replaceChildren(E('div',{id:'yt'}));ytApi().then(()=>{if(air!==a)return;a.pl=new YT.Player('yt',{width:'100%',height:'100%',...(vid(l[0])?{videoId:vid(l[0])}:{}),playerVars:{playsinline:1,rel:0},events:{onReady:()=>{a.ok=1;a.go?.()},onStateChange:e=>{if(air!==a)return;if(e.data===1){a.on=1;msg('')}if(e.data===0&&a.st==='song'){a.i++;play1(a)}},onError:()=>{if(air===a&&a.st==='song'){msg('YouTube does not let this one play here. On to the next.');a.i++;setTimeout(()=>air===a&&play1(a),1600)}}}})}).catch(()=>{box.hidden=true;a.no=1;a.go?.()})}
     play1(a);
   }
@@ -1179,7 +1181,8 @@ const metaW=s=>[s.a,whereFrom(s),s.y||cr(s).y||''].filter(Boolean).join(', ');
 
 /* ---------- Explore by mood ---------- */
 let feelW='world';
-const feelTile=(f,sub)=>dress(E('a',{cls:'fold',href:'#explore/moods/'+f.k},cloth(cv=>paint(cv,f.l,3)),E('span',{cls:'lb'},E('b',{text:f.n}),sub&&E('span',{text:sub}))),f.l);
+const feelTile=(f,sub)=>pvOver(feelTile0(f,sub),f.n,()=>feelSongs(f.k,'world').slice(0,10));
+const feelTile0=(f,sub)=>dress(E('a',{cls:'fold',href:'#explore/moods/'+f.k},cloth(cv=>paint(cv,f.l,3)),E('span',{cls:'lb'},E('b',{text:f.n}),sub&&E('span',{text:sub}))),f.l);
 const feelSongs=(k,w)=>{
   if(w==='mine')return mixed(mine.filter(s=>feelOf(s).includes(k)),day());
   const l=[...by.values()].filter(s=>!s.k2&&free(s)&&feelOf(s).includes(k)&&(w==='film'?isFilm(s):!isFilm(s)&&(w==='home')===(!!GEN[gOf(s)]&&homeG(GEN[gOf(s)]))));
@@ -1193,7 +1196,7 @@ function drawMoods(v,k){
     v.replaceChildren(...ways('moods','Moods','Pick how you feel. The songs come from everywhere, and from people you have hardly heard.'),E('div',{cls:'w dk',style:'padding-bottom:26px'},E('h2',{style:'margin-top:4px',text:'Good for this hour'}),E('div',{cls:'doors4',style:'margin-top:10px'},ord.map(x=>feelTile(x,n(x.k)+' songs'))),E('h2',{text:'All the others'}),E('p',{text:'The ones you lean towards come first.'}),E('div',{cls:'doors4'},rest.map(x=>feelTile(x,n(x.k)+' songs')))));return}
   const res=E('div',{}),seg=E('div',{cls:'sg3 four',role:'group','aria-label':'From where'}),W2=[['world','World'],['home','India and near'],['film','Films'],['mine','Mine']];
   const run=()=>{seg.replaceChildren(...W2.map(([i,n])=>E('button',{type:'button','aria-pressed':String(feelW===i),onclick:()=>{feelW=i;run()}},n)));const l=feelSongs(k,feelW),C=new Set(l.map(whereFrom).filter(Boolean)).size;
-    res.replaceChildren(E('p',{style:'font-weight:600;font-size:18px;margin:16px 0 0',text:l.length?`${fmt(l.length)} ${l.length===1?'song':'songs'}`+(feelW==='world'&&C>1?` from ${C} countries`:''):'Nothing here yet.'}),...(l.length?[E('div',{cls:'acts'},E('button',{cls:'btn fill',type:'button',onclick:()=>playList(f.n,feelW==='mine'?l:l.slice(0,60),feelW!=='mine')},'Play one by one'),l.filter(vid).length>4&&rowButton(l,'btn'),E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(f.n,l.slice(0,60))},'Make a playlist')),...tickList([{l,n:30,meta:metaW}])]:[]))};run();
+    res.replaceChildren(E('p',{style:'font-weight:600;font-size:18px;margin:16px 0 0',text:l.length?`${fmt(l.length)} ${l.length===1?'song':'songs'}`+(feelW==='world'&&C>1?` from ${C} countries`:''):'Nothing here yet.'}),...(l.length?[E('div',{cls:'acts'},E('button',{cls:'btn fill',type:'button',onclick:()=>playList(f.n,feelW==='mine'?l:l.slice(0,60),feelW!=='mine')},'Play one by one'),l.filter(vid).length>4&&rowButton(l,'btn'),E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(f.n,l.slice(0,60))},'Send to Spotify')),...tickList([{l,n:30,meta:metaW}])]:[]))};run();
   const kin=[...FE.values()].filter(x=>x!==f);
   v.replaceChildren(...headOf(f.l,3,backBtn(),E('h1',{text:f.n}),E('p',{cls:'line',text:f.line})),body(seg,res,E('h2',{text:'Another mood'}),E('div',{cls:'chips',style:'margin-top:6px'},kin.map(x=>E('a',{href:'#explore/moods/'+x.k},x.n)))));
 }
@@ -1224,19 +1227,19 @@ function drawGate(){
   if(!ready.all){v.replaceChildren(E('header',{cls:'top w'},E('h1',{text:'Listen'}),E('p',{text:ready.fail?'This part did not load. Check your connection and open the page again.':'Opening the door…'})));return}
   if(!gate||gate.d!==day()||gate.str!==set.str||!gate.hero||!free(gate.hero)&&!kept(gate.hero.id))gate=newGate(0);
   const g=gate,s=g.hero,l=look(s),gg=GEN[gOf(s)],again=()=>{gate=newGate(g.n+1);drawGate();v.scrollTop=0;save()},redo=()=>{const y=v.scrollTop;drawGate();v.scrollTop=y};
-  const top=E('div',{cls:'pathtop'},cloth(cv=>paint(cv,l,num(s.id)%9+1))),t=short(s.t),onday=onDay(dkey(new Date()))[0];
-  const hero=[top,dress(E('div',{cls:'pathbody hero'},E('div',{cls:'w'},E('p',{style:'font-weight:600'},gg&&E('a',{href:'#explore/g/'+gg.id,text:gg.name}),whereFrom(s)&&whereFrom(s)!==gg?.name?', '+whereFrom(s):''),E('h1',{text:t}),E('p',{cls:'by2'},joined(names(s.a),nameLink),s.y?', '+s.y:''),E('p',{cls:'line',text:because(s)}),buttons(s),
+  const top=E('div',{cls:'pathtop'},cloth(cv=>paint(cv,l,num(s.id)%9+1))),t=short(s.t),onday=onDay(dkey(new Date()))[0],pday=poetToday();
+  const hero=[top,dress(E('div',{cls:'pathbody hero'},E('div',{cls:'w'},E('p',{style:'font-weight:600'},gg&&E('a',{href:'#explore/g/'+gg.id,text:gg.name}),whereFrom(s)&&whereFrom(s)!==gg?.name?', '+whereFrom(s):''),E('h1',{text:t}),E('p',{cls:'by2'},joined(names(s.a),nameLink),s.y?', '+s.y:''),E('p',{cls:'line',text:because(s)}),pvText(s,()=>[s,...g.art],'btn'),buttons(s),
     E('div',{cls:'acts'},E('button',{cls:'go',type:'button',onclick:()=>startAt(s,[])},'Keep going from here'),E('button',{cls:'btn',type:'button',onclick:e=>{const b=e.currentTarget;if(kept(s.id)){toast('Already in your library');return}if(add([s.id])){b.textContent='Added';roll()}}},kept(s.id)?'Added':'Add to library'),E('button',{cls:'btn',type:'button',onclick:again},'Take me elsewhere')))),l)];
   const mood=[...new Set([...hourFeel(new Date().getHours()),...[...FE.values()].sort((a,b)=>taste()[b.k]-taste()[a.k]).map(x=>x.k)])].slice(0,6).map(k=>FE.get(k));
-  const artist=x=>{const n=lead(x),q=look(x),k=known(x),gx=GEN[gOf(x)];return dress(E('a',{cls:'who',href:'#listen',onclick:e=>{e.preventDefault();songSheet(x)}},E('span',{cls:'c'},cloth(cv=>paint(cv,q,num(n)%9+1,0,0,3,2)),portrait(n,'fill',1)),E('b',{text:n}),E('span',{text:[whereFrom(x),k?`you keep ${k}`:''].filter(Boolean).join(', ')}),E('span',{cls:'st1',text:'Start with '+short(x.t)})),q)};
+  const artist=x=>{const n=lead(x),q=look(x),k=known(x),gx=GEN[gOf(x)];return dress(E('a',{cls:'who',href:'#listen',onclick:e=>{e.preventDefault();songSheet(x)}},E('span',{cls:'c'},cloth(cv=>paint(cv,q,num(n)%9+1,0,0,3,2)),portrait(n,'fill',1)),E('b',{text:n}),E('span',{text:[whereFrom(x),k?`you keep ${k}`:''].filter(Boolean).join(', ')}),E('span',{cls:'st1',text:'Start with '+short(x.t)})),q)}, artist1=x=>pvOver(artist(x),short(x.t)+' by '+lead(x),()=>g.art,x.id);
   const cs=countrySongs(g.cc),cg=GEN.find(x=>x.cc===g.cc),cl=cg?glook(cg):CL.world;
   const alb=mixed(WCL.map((a,i)=>[a,i]).filter(([a])=>!keptOf(a[6])),day()+g.n*31).sort((a,b)=>gWeight(GEN[GID.get(b[0][3])])-gWeight(GEN[GID.get(a[0][3])])+(hs(num(b[0][0]),day()%97+g.n)-hs(num(a[0][0]),day()%97+g.n))*2.4).slice(0,4);
   sleeveOn(top,s,l);
   v.replaceChildren(E('header',{cls:'top w gatehead'},E('div',{},E('h1',{text:'Listen'}),E('p',{text:'The whole world, chosen by someone who knows your taste.'})),E('a',{cls:'cnt',href:'#library','aria-label':fmt(total())+' songs in your library'},odo(total()),E('span',{text:'songs'}))),seek('listen'),...hero,
-    onday&&E('a',{cls:'dayline w',href:'#explore/today'},E('b',{text:onday.p.n}),E('span',{text:dayLine(onday)})),
+    ...[onday&&E('a',{cls:'dayline w',href:'#explore/today'},E('b',{text:onday.p.n}),E('span',{text:dayLine(onday)})),pday&&E('a',{cls:'dayline w',href:'#lyricists/poets'},E('b',{text:pday.n}),E('span',{text:pday.line}))].filter(Boolean),
     E('div',{cls:'w dk'},E('h2',{text:'How do you feel?'}),E('div',{cls:'doors4',style:'margin-top:10px'},mood.map(f=>feelTile(f))),E('a',{cls:'back',style:'margin-top:4px;text-decoration:underline',href:'#explore/moods'},'All twenty moods'),
       ...genreBand(),
-      E('h2',{text:'People you have hardly heard'}),E('p',{text:'New voices, picked by what you already love. Tap one to begin.'}),E('div',{cls:'whos'},g.art.map(artist)),
+      E('h2',{text:'People you have hardly heard'}),E('p',{text:'New voices, picked by what you already love. Tap one to begin.'}),pvAll(()=>g.art),E('div',{cls:'whos'},g.art.map(artist1)),
       E('button',{cls:'btn',type:'button',style:'width:100%;margin:16px 0 26px;border-color:#8d739f',onclick:()=>{const y=v.scrollTop,o=gate;gate={...newGate(g.n+1),hero:o.hero,cc:o.cc,word:o.word,near:o.near};drawGate();v.scrollTop=y;save()}},'Eight more')),
     body(newBand()),
     ...headOf(cl,4,E('p',{style:'font-weight:600',text:'Today’s journey'}),E('h1',{text:CC[g.cc]}),cg&&E('p',{cls:'line',text:cg.line}),E('div',{cls:'acts'},E('button',{cls:'go',type:'button',onclick:()=>playList(CC[g.cc],cs,1)},'Go there'),E('a',{cls:'btn',href:'#explore/world/'+g.cc},'See it on the map'),E('button',{cls:'btn',type:'button',onclick:()=>{const c=mixed([...new Set(GEN.filter(x=>!homeG(x)&&x.cc!==g.cc).map(x=>x.cc))],Math.random()*9999|0)[0];gate.cc=c;redo();save()}},'Another country'))),
@@ -1413,7 +1416,7 @@ const earOf=g=>EARS[g.id]&&E('p',{style:'margin-top:10px;max-width:54ch'},E('b',
 const branches=g=>{const k=SUBS.filter(x=>x.up===g.id);return k.length?[E('h2',{text:'Its branches'}),E('ul',{cls:'rows'},k.map(x=>E('li',{},E('a',{cls:'row',href:'#explore/genre/'+x.id},E('span',{},E('b',{text:x.name}),E('span',{text:x.line}))))))]:[]};
 function genreBand(){
   const l=mixed(GEN.filter(g=>!homeG(g)||gn[g.i]<20),day()+3).sort((a,b)=>gWeight(b)-gWeight(a)).slice(0,18),p=mixed(l,day()).slice(0,3),q=mixed(SUBS,day()+9).slice(0,3);
-  return [E('h2',{text:'Pick a genre'}),E('p',{text:`${GEN.length+SUBS.length} of them, each with a small guide.`}),E('div',{cls:'doors4',style:'margin-top:10px'},p.map(g=>{const k=glook(g);return dress(E('a',{cls:'fold',href:'#explore/g/'+g.id},cloth(cv=>paint(cv,k,3)),E('span',{cls:'lb'},E('b',{text:g.name}))),k)}),q.map(x=>{const k=subLook(x);return dress(E('a',{cls:'fold',href:'#explore/genre/'+x.id},cloth(cv=>paint(cv,k,4)),E('span',{cls:'lb'},E('b',{text:x.name}))),k)})),E('a',{cls:'back',style:'margin-top:4px;text-decoration:underline',href:'#explore/genres'},'All genres')];
+  return [E('h2',{text:'Pick a genre'}),E('p',{text:`${GEN.length+SUBS.length} of them, each with a small guide.`}),E('div',{cls:'doors4',style:'margin-top:10px'},p.map(g=>{const k=glook(g);return dress(E('a',{cls:'fold',href:'#explore/g/'+g.id},cloth(cv=>paint(cv,k,3)),E('span',{cls:'lb'},E('b',{text:g.name}))),k)}).map((t,i)=>pvOver(t,p[i].name,()=>genTaste(p[i]))),q.map(x=>{const k=subLook(x);return dress(E('a',{cls:'fold',href:'#explore/genre/'+x.id},cloth(cv=>paint(cv,k,4)),E('span',{cls:'lb'},E('b',{text:x.name}))),k)})),E('a',{cls:'back',style:'margin-top:4px;text-decoration:underline',href:'#explore/genres'},'All genres')];
 }
 
 /* ================= a whole album, when its track list did not come with the app ================= */
@@ -1513,7 +1516,7 @@ async function repoFile(name,ok){
 }
 async function readAuto(){
   readCanon();for(const [i,x] of Object.entries(autoL))if(x&&x[0])setAuto(i,x[0],x[1]);
-  if(!COVERS)return;const isO=x=>x&&typeof x==='object',[j,l,w,ap,spj,ytj]=await Promise.all([repoFile('lyricists.json',j=>isO(j?.by)),repoFile('links.json',j=>isO(j?.dead)),repoFile('new.json',j=>Array.isArray(j?.by)),repoFile('apple.json',j=>isO(j?.by)),repoFile('spotify.json',j=>isO(j?.by)),repoFile('youtube.json',j=>isO(j?.by))]);if(ap)APPLE=ap.by;if(spj){for(const i in spj.by){const t=spj.by[i]?.[0];if(/^[A-Za-z0-9]{22}$/.test(t||''))SPX[i]??=t}YTX=isO(spj.yt)?{...spj.yt}:{}}if(ytj)for(const i in ytj.by)if(/^[\w-]{11}$/.test(ytj.by[i]||''))YTX[i]=ytj.by[i];
+  if(!COVERS)return;const isO=x=>x&&typeof x==='object',[j,l,w,ap,spj,ytj,hkj]=await Promise.all([repoFile('lyricists.json',j=>isO(j?.by)),repoFile('links.json',j=>isO(j?.dead)),repoFile('new.json',j=>Array.isArray(j?.by)),repoFile('apple.json',j=>isO(j?.by)),repoFile('spotify.json',j=>isO(j?.by)),repoFile('youtube.json',j=>isO(j?.by)),repoFile('hooks.json',j=>isO(j?.by))]);if(hkj)HOOK=hkj.by;if(ap)APPLE=ap.by;if(spj){for(const i in spj.by){const t=spj.by[i]?.[0];if(/^[A-Za-z0-9]{22}$/.test(t||''))SPX[i]??=t}YTX=isO(spj.yt)?{...spj.yt}:{}}if(ytj)for(const i in ytj.by)if(/^[\w-]{11}$/.test(ytj.by[i]||''))YTX[i]=ytj.by[i];for(const i in YTX){const s=by.get(i);if(s&&!s.v&&!s.w)s.v=YTX[i]}
   if(j){AKEYS=isO(j.keys)?j.keys:{};for(const [i,x] of Object.entries(j.by))if(Array.isArray(x))setAuto(i,x[0],x[1]);AFILE={n:Object.keys(j.by).length,at:j.at}}
   if(l){for(const [v,n] of Object.entries(l.dead))if(n===''||/^[\w-]{11}$/.test(n))LINK.set(v,n);if(LINK.size)for(const s of new Set([...by.values(),...LIB,...OLD]))mend(s)}
   if(w){for(const e of w.by)if(isO(e)&&Array.isArray(e.l)&&/^[slm]$/.test(e.r))newWeek.set(e.r+akey(String(e.n||'')),{at:+e.at||0,l:e.l.filter(r=>Array.isArray(r)&&r[0]&&r[1]&&/^\d{4}/.test(r[3]||'')).map(r=>r.map(x=>String(x??'')))});weekAt=Date.parse(w.at)||0}
@@ -1641,7 +1644,7 @@ function sayIt(t){
 
 /* ---------- ready-made mixes ---------- */
 const MIX=[['Right now','Fits this hour',()=>{const h=new Date().getHours();return h<5?{m:['0','8','2']}:h<9?{m:['0','9','10']}:h<12?{m:['3','4']}:h<17?{m:['1','4','3']}:h<21?{m:['1','6','5']}:{m:['8','7','0']}}],
-  ['Most played','Five plays or more',()=>({p:['often']})],['Poets, sung','Batalvi, Faiz, Lorca, Neruda',()=>({o:['poet']})],['Loved, then forgotten','Not played since 2024',()=>({p:['forgot']})],['Never played','Yours, but not once on Spotify',()=>({p:['never'],o:['mine']})],
+  ['Most played','Five plays or more',()=>({p:['often']})],['Poets','Batalvi, Faiz, Lorca, Neruda',()=>({o:['poet']})],['Loved, then forgotten','Not played since 2024',()=>({p:['forgot']})],['Never played','Yours, but not once on Spotify',()=>({p:['never'],o:['mine']})],
   ['Film poets','Gulzar, Sahir, Javed, Kaifi, Irshad',()=>({w:['Gulzar','Sahir Ludhianvi','Javed Akhtar','Kaifi Azmi','Irshad Kamil','Shailendra'].map(akey)})],['Ghazal night','',()=>({m:['8']})],['Sufi and Kabir','',()=>({m:['7']})],['Long drive','Roads and open windows',()=>({t:['2']})],['Rain','',()=>({t:['0']})],
   ['The nineties','Cassettes and Rahman',()=>({e:['199'],l:['Hindi and Urdu']})],['Heartbreak','',()=>({m:['2']})],['Dance floor','',()=>({m:['5']})],['Marathi evening','',()=>({l:['Marathi']})],['Studio sessions','Coke Studio, Unplugged',()=>({o:['album']})],['No words','Instrumental',()=>({m:['14']})],['The South','Four languages',()=>({l:['Tamil','Telugu','Kannada','Malayalam']})],['Just added','The last month',()=>({o:['new30']})]];
 
@@ -1661,20 +1664,20 @@ function fromHash(val){
 function drawShuffle(val){
   const v=$('shufb');if(!ready.all){v.replaceChildren(E('header',{cls:'top w'},E('h1',{text:'Shuffle'}),E('p',{text:ready.fail?'This part did not load. Check your connection and open the page again.':'Loading your songs…'})));return}
   if(val){fromHash(val);history.replaceState(null,'','#shuffle');cur='shuffle';trail[trail.length-1]='shuffle'}
-  const head=E('p',{}),chips=E('div',{cls:'chips on1'}),said=E('p',{cls:'note',role:'status',style:'padding:0 0 8px;color:#e2d3ec'}),big=E('a',{cls:'go bigs',...out}),has=E('p',{cls:'note',style:'padding:8px 0 0;color:#e2d3ec'}),two=E('div',{cls:'two shuf2'}),np=E('div',{id:'np'}),up=E('div',{id:'upn'}),mixes=E('div',{cls:'mixes'}),facs=E('ul',{cls:'rows facs'}),how=E('div',{cls:'sg3',role:'group','aria-label':'Order'}),stat=E('div',{id:'spst'});
+  const head=E('p',{}),chips=E('div',{cls:'chips on1'}),said=E('p',{cls:'note',role:'status',style:'padding:0 0 8px;color:#e2d3ec'}),big=E('div',{}),has=E('p',{cls:'note',style:'padding:8px 0 0;color:#e2d3ec'}),two=E('div',{cls:'tri3 shuf2'}),np=E('div',{id:'np'}),up=E('div',{id:'upn'}),mixes=E('div',{cls:'mixes'}),facs=E('ul',{cls:'rows facs'}),how=E('div',{cls:'sg3',role:'group','aria-label':'Order'}),stat=E('div',{id:'spst'});
   const inp=E('input',{cls:'find',type:'search',placeholder:'Say it: sad Gulzar 90s','aria-label':'Say what you want to hear',autocomplete:'off',enterkeyhint:'go'});
   const say=()=>{const t=inp.value.trim();if(!t)return;const [o,m]=sayIt(t);if(Object.keys(o).length){FL=o;inp.value='';inp.blur()}said.textContent=m.length?(Object.keys(o).length?'I left out: ':'I did not find ')+m.join(', ')+'.':'';draw()};
   inp.onkeydown=e=>{if(e.key==='Enter')say()};inp.onchange=say;
   const draw=()=>{const l=poolOf().map(x=>x.s),n=l.length;
     head.textContent=facOn()?`${howMany(n)} fit.`:`All ${fmt(n)} songs. Pick a mix, say it in words, or just press shuffle.`;
     chips.replaceChildren(...[...FAC.flatMap(([k])=>(FL[k]||[]).map(x=>E('button',{type:'button','aria-label':'Remove '+facName(k,x),onclick:()=>{setF(k,x,false);draw()}},facName(k,x),E('i',{text:'×'})))),FL.x&&E('button',{type:'button','aria-label':'Remove '+FL.x.n,onclick:()=>{delete FL.x;draw()}},FL.x.n,E('i',{text:'×'})),facOn()&&E('button',{type:'button',cls:'clr',onclick:()=>{FL={};said.textContent='';draw()}},'Clear all')].filter(Boolean));chips.hidden=!facOn();
-    const pv=l.filter(vid);bigFor(big,pv);two.replaceChildren(E('button',{cls:'btn',type:'button',disabled:!pv.length,onclick:()=>hereFrom(pv)},'Play here nonstop'),E('button',{cls:'btn',type:'button',disabled:!n,onclick:()=>{const a=arrange(l);playList(FL.x?.n||'your shuffle',a)}},'One by one'));
-    has.textContent=!n?'':pv.length===n?'All of them have a YouTube link.':`${fmt(pv.length)} of these ${pv.length===1?'has':'have'} a YouTube link so far. The rest are being looked up.`;
+    const pv=l.filter(vid);bigFor(big,l);two.replaceChildren(rowFor(pv),E('button',{cls:'btn',type:'button',disabled:!pv.length,onclick:()=>hereFrom(pv)},'Play here'),E('button',{cls:'btn',type:'button',disabled:!n,onclick:()=>{const a=arrange(l);playList(FL.x?.n||'your shuffle',a)}},'One by one'));
+    has.textContent=!n||pv.length===n?'':`${fmt(pv.length)} of these ${pv.length===1?'has':'have'} a YouTube link so far. The rest are being looked up.`;has.hidden=!has.textContent;
     facs.replaceChildren(...FAC.map(([k,n1])=>E('li',{},E('button',{cls:'row',type:'button',onclick:()=>facSheet(k,n1,draw)},E('span',{},E('b',{text:n1}),E('span',{text:(FL[k]||[]).map(x=>facName(k,x)).join(', ')||'Any'})),E('i',{text:FL[k]?.length?'Change':'Choose'})))));
     how.replaceChildren(...[['random','Random'],['flow','Flowing'],['loved','Loved first']].map(([k,t])=>E('button',{type:'button','aria-pressed':String(HOWS===k),onclick:()=>{HOWS=k;put('jukebox.how',k);draw()}},t)));
-    stat.replaceChildren(...linkStatus());drawNow();drawAsk()};
-  const mk=()=>{const keep1=FL;mixes.replaceChildren(...MIX.map(([t,sub,f],i)=>{FL=f();const c=poolOf().length;FL=keep1;if(c<8)return '';const l=MC[(i*5+1)%16];return dress(E('button',{type:'button',onclick:()=>{FL=f();said.textContent='';draw();$('v-shuffle').scrollTo({top:0,behavior:calm?'auto':'smooth'})}},E('span',{cls:'c'},cloth(cv=>paint(cv,l,i+2,0,0,3,2))),E('b',{text:t}),E('i',{text:sub||howMany(c)})),l)}))};
-  v.replaceChildren(E('header',{cls:'top w'},E('h1',{text:'Shuffle'}),head),E('div',{cls:'w seek'},inp),E('div',{cls:'w'},said,chips,big,E('div',{id:'ask1'}),two,has,np),E('div',{cls:'w dk'},E('h2',{text:'Mixes'}),mixes),E('div',{cls:'sheetbody'},E('div',{cls:'w'},up,E('h2',{text:'Filters'}),E('p',{text:'Tick as many as you like. The numbers follow what you have already chosen.'}),facs,E('h2',{text:'Order'}),how,E('p',{cls:'note',text:'Flowing moves gently from one mood to the next. Loved first brings the songs you play and star most to the front. No song comes back until the rest have had their turn.'}),stat)));
+    stat.replaceChildren(...linkStatus());drawNow()};
+  const mk=()=>{const keep1=FL;mixes.replaceChildren(...MIX.map(([t,sub,f],i)=>{FL=f();const c=poolOf().length;FL=keep1;if(c<8)return '';const l=MC[(i*5+1)%16];return dress(E('button',{type:'button',onclick:()=>{FL=f();mixNow=[t,f()];said.textContent='';draw();$('v-shuffle').scrollTo({top:0,behavior:calm?'auto':'smooth'})}},E('span',{cls:'c'},cloth(cv=>paint(cv,l,i+2,0,0,3,2))),E('b',{text:t}),E('i',{text:sub||howMany(c)})),l)}))};
+  v.replaceChildren(E('header',{cls:'top w'},E('h1',{text:'Shuffle'}),head),E('div',{cls:'w seek'},inp),E('div',{cls:'w'},said,chips,big,two,has,np),E('div',{cls:'w dk'},E('h2',{text:'Mixes'}),mixes,E('button',{cls:'btn',type:'button',style:'width:100%;margin:0 0 24px;border-color:#8d739f;color:#fff',onclick:everySheet},'All the mixes to Spotify at once')),E('div',{cls:'sheetbody'},E('div',{cls:'w'},up,E('h2',{text:'Filters'}),E('p',{text:'Tick as many as you like. The numbers follow what you have already chosen.'}),facs,E('h2',{text:'Order'}),how,E('p',{cls:'note',text:'Flowing moves gently from one mood to the next. Loved first brings the songs you play and star most to the front. No song comes back until the rest have had their turn.'}),stat)));
   mk();draw();nowSoon(300);
 }
 function facSheet(k,n1,done){
@@ -1735,37 +1738,34 @@ async function findAll(l,say){
   finding=null;toast(`${fmt(me.hit)} links found`);say();
 }
 function linkStatus(){
-  const n=mine.filter(vid).length,k=[E('h2',{text:'Links'}),E('p',{text:`${fmt(n)} of your ${fmt(mine.length)} songs have a YouTube link. A job on your GitHub looks for the others, your own songs first.`}),
-    E('p',{style:'margin-top:8px'},ROWON==='youtube'?'Your shuffle opens in YouTube. ':'If YouTube Music opens without the list, ',E('button',{type:'button',style:'font-weight:600;text-decoration:underline;text-underline-offset:4px;min-height:44px',onclick:()=>setRow(ROWON==='youtube'?'':'youtube')},ROWON==='youtube'?'Try YouTube Music':'use YouTube instead'),'.')];
-  if(spOn()){const miss=mine.filter(s=>!s.sp&&!(SPNO[s.id]>Date.now()-30*864e5)),p=E('p',{}),b=E('button',{cls:'btn',type:'button'}),say=()=>{const f=finding;p.textContent=f?`${f.wait?'Spotify asked for a short pause. ':''}Looked up ${fmt(f.n)} of ${fmt(f.all)}, found ${fmt(f.hit)}. Keep this page open.`:`${fmt(mine.filter(s=>s.sp).length)} songs open directly in Spotify.`;b.textContent=f?'Stop':'Look up the missing Spotify links';b.hidden=!f&&!miss.length};
-    b.onclick=()=>findAll(miss,()=>{if(b.isConnected)say()});say();k.push(E('h2',{text:'Spotify Premium'}),E('button',{cls:'btn fill',type:'button',style:'width:100%;margin:6px 0',onclick:()=>shuffleNow(poolOf().map(x=>x.s))},'Shuffle on Spotify'),p,E('div',{cls:'two',style:'margin:10px 0 20px'},b,E('button',{cls:'btn',type:'button',onclick:pickDevice},'Play on another speaker')))}
+  const n=mine.filter(vid).length,k=[E('h2',{text:'Where it plays'}),E('p',{text:'Spotify plays on when the phone is locked, on the Echo too, and counts for Wrapped. YouTube and the player on this page stop when you leave them. The iPhone does not let a web page go on with YouTube.'}),
+    E('p',{style:'margin-top:8px',text:`${fmt(n)} of your ${fmt(mine.length)} songs have a YouTube link. A job on your GitHub looks for the others, your own songs first.`})];
+  if(spOn()){k.push(E('h2',{text:'Spotify Premium'}),E('button',{cls:'btn fill',type:'button',style:'width:100%;margin:6px 0',onclick:()=>shuffleNow(poolOf().map(x=>x.s))},'Shuffle on Spotify'),E('button',{cls:'btn',type:'button',style:'margin-bottom:20px',onclick:pickDevice},'Play on another speaker'))}
   return k;
 }
-/* the big button is a link that is ready before it is tapped: fifty songs in shuffled order */
-let bigT=0;
-const setRow=w=>{ROWON=w;put('jukebox.rowon',w);asked1=0;toast(w==='youtube'?'Your shuffle now opens in YouTube':w?'Good. Every list opens there now':'Your shuffle opens in YouTube Music');drawShuffle()};
-let asked1=0;
-function bigFor(b,pv){
-  clearTimeout(bigT);const n=Math.min(50,pv.length);
-  if(!n){b.removeAttribute('href');b.replaceChildren(E('b',{text:'Nothing to play'}),E('span',{text:'Remove a filter'}));b.onclick=null;return}
-  const sv=new Set(),l=arrange(pv).filter(s=>!sv.has(vid(s))&&sv.add(vid(s))).slice(0,50);const music=ROWON!=='youtube';b.href=rowUrl(l).replace(/\/\/(www|music)\./,music?'//music.':'//www.');const h0=b.href;
-  b.replaceChildren(E('b',{text:`Shuffle in ${music?'YouTube Music':'YouTube'}`}),E('span',{text:pv.length>50?`50 of ${fmt(pv.length)} songs. Tap again for the next 50`:howMany(l.length)}));
-  b.onclick=()=>{QU={l,at:0,ids:[],t:'',yt:1};markHeard(l.map(s=>s.id));setTimeout(()=>{drawNow();if(!ROWON){asked1=1;drawAsk()}if(b.isConnected)bigFor(b,pv)},900)};
-  /* YouTube's own number for the list opens best in the app; the sheet's script can ask for it */
-  if(music&&GS.u&&!NOLIST)bigT=setTimeout(()=>gs({op:'list',ids:l.map(vid)}).then(j=>{if(j.list&&/^TL[\w-]{10,60}$/.test(j.list)&&b.isConnected&&b.href===h0)b.href=`https://music.youtube.com/watch?v=${j.v||vid(l[0])}&list=${j.list}`;else if(!j.list)NOLIST++}).catch(()=>{NOLIST=1}),500);
+/* the yellow button: the playlist itself once its link is known, the way to make it until then */
+function bigFor(box,l){
+  const n=l.length,nm=poolName(),u=n?spLink(nm):'',b=u?E('a',{cls:'go bigs',href:u,...out}):E('button',{cls:'go bigs',type:'button',disabled:!n,onclick:()=>toSpotify(nm,l)});
+  b.append(E('b',{text:n?'Play in Spotify':'Nothing to play'}),E('span',{text:!n?'Remove a filter':u?spName(nm):`Bring ${howMany(Math.min(9900,n))} in once, free`}));
+  box.replaceChildren(...[b,u&&E('button',{cls:'btn',type:'button',style:'width:100%;margin-top:8px;border-color:#8d739f;color:#fff',onclick:()=>toSpotify(nm,l)},'Change or refresh this playlist')].filter(Boolean));
 }
-let NOLIST=0;
-function drawAsk(){const a=$('ask1');if(!a)return;a.replaceChildren(...(asked1&&!ROWON?[E('div',{cls:'asky',role:'status'},E('p',{text:'Did the songs open as a list in YouTube Music?'}),E('div',{cls:'two'},E('button',{cls:'btn',type:'button',onclick:()=>setRow('music')},'Yes'),E('button',{cls:'btn',type:'button',onclick:()=>setRow('youtube')},'No, use YouTube')))]:[]))}
+/* fifty in shuffled order, as a link that is ready before it is tapped */
+function rowFor(pv){
+  const n=Math.min(50,pv.length),b=E(n?'a':'button',{cls:'btn',...(n?out:{type:'button',disabled:true})});if(!n){b.textContent='On YouTube';return b}
+  const load1=()=>{const sv=new Set(),l=arrange(pv).filter(s=>!sv.has(vid(s))&&sv.add(vid(s))).slice(0,50);b.href=rowUrl(l);b.textContent=`${l.length} on YouTube`;
+    b.onclick=()=>{QU={l,at:0,ids:[],t:'',yt:1};markHeard(l.map(s=>s.id));setTimeout(()=>{drawNow();if(b.isConnected)load1()},900)}};load1();return b;
+}
 
 /* ================= playing here: one YouTube player that never runs out =================
    The same player is kept from song to song, because an iPhone lets sound go on only where a tap once started it. */
 let PL=null;/* {l,at,pl,on,bad,skip} */
 function hereFrom(list){
+  pvStop();
   const l=arrange(list,HOWS);if(!l.length)return;PL={...(PL||{}),l,at:0,bad:0,skip:0,src:list};QU=null;drawHere();
   if(PL.pl?.loadVideoById){PL.pl.loadVideoById(vid(l[0]));markHeard([l[0].id]);return}
   const a=PL;ytApi().then(()=>{if(PL!==a&&PL?.pl)return;PL.pl=new YT.Player('ytsh',{width:'100%',height:'100%',videoId:vid(PL.l[PL.at]),playerVars:{playsinline:1,rel:0,autoplay:1},events:{onReady:e=>{e.target.playVideo?.()},
     onStateChange:e=>{if(!PL)return;if(e.data===1){PL.on=PL.ever=1;PL.bad=0;markHeard([PL.l[PL.at].id]);drawHere()}else if(e.data===2){PL.on=0;drawHere()}else if(e.data===0)hereGo(1)},
-    onError:()=>{if(!PL)return;PL.skip++;if(++PL.bad>7){drawHere();toast('Many of these play only in YouTube Music. Use the yellow button.');return}hereGo(1)}}})}).catch(()=>{hereStop();toast('YouTube did not load. Check your connection.')});
+    onError:()=>{if(!PL)return;PL.skip++;if(++PL.bad>7){drawHere();toast('Many of these do not play here. Use the YouTube button.');return}hereGo(1)}}})}).catch(()=>{hereStop();toast('YouTube did not load. Check your connection.')});
   $('v-shuffle').scrollTo({top:0,behavior:calm?'auto':'smooth'});
 }
 function hereGo(d){
@@ -1784,7 +1784,7 @@ function drawHere(){
   drawNow();drawMini();
 }
 /* on the other pages, a thin line says what is playing */
-function drawMini(){const m=$('mini');if(!m)return;m.hidden=!PL||tab==='shuffle';if(!PL||m.hidden)return;const s=PL.l[PL.at];m.replaceChildren(E('a',{href:'#shuffle'},E('b',{text:short(s.t)}),E('span',{text:s.a})),E('button',{type:'button',onclick:()=>{PL.on?PL.pl?.pauseVideo?.():PL.pl?.playVideo?.()}},PL.on?'Pause':'Play'),E('button',{type:'button',onclick:()=>hereGo(1)},'Next'))}
+function drawMini(){const m=$('mini');if(!m)return;m.hidden=!PL||tab==='shuffle'||!!PV;if(!PL||m.hidden)return;const s=PL.l[PL.at];m.replaceChildren(E('a',{href:'#shuffle'},E('b',{text:short(s.t)}),E('span',{text:s.a})),E('button',{type:'button',onclick:()=>{PL.on?PL.pl?.pauseVideo?.():PL.pl?.playVideo?.()}},PL.on?'Pause':'Play'),E('button',{type:'button',onclick:()=>hereGo(1)},'Next'))}
 
 /* ---------- press shuffle ---------- */
 const slow1=(p,ms)=>Promise.race([p,slow(ms)]);
@@ -1842,10 +1842,10 @@ function drawNow(){
     E('div',{cls:'npb'},E('button',{type:'button',onclick:()=>spDo('POST','/me/player/previous')},'Back'),E('button',{type:'button',cls:'m',onclick:()=>spDo('PUT','/me/player/'+(spNow.on?'pause':'play'),()=>{spNow.on=!spNow.on;drawNow()})},spNow.on?'Pause':'Play'),E('button',{type:'button',onclick:()=>spDo('POST','/me/player/next',()=>{QU.at=Math.min(QU.at+1,QU.ids.length-1);drawNow()})},'Next'))),l)]:[]));
   if(QU.yt){np.replaceChildren();nextList(up,QU.l,null,'The fifty you opened');return}
   const nx=ids.slice(QU.at+(spNow||spBusy?1:0),QU.at+13);
-  up.replaceChildren(...(nx.length?[E('h2',{text:'Coming up'}),E('ul',{cls:'rows'},nx.map((x,i)=>E('li',{},E('div',{cls:'tick pic upr'},E('em',{text:String(i+1)}),thumb(x),E('button',{type:'button',cls:'nm',onclick:()=>songSheet(x)},E('b',{text:short(x.t)}),E('span',{text:[x.a,x.f].filter(Boolean).join(', ')})),
+  up.replaceChildren(...(nx.length?[E('h2',{text:'Coming up'}),E('ul',{cls:'rows'},nx.map((x,i)=>E('li',{},E('div',{cls:'tick pic upr'},E('em',{text:String(i+1)}),pvBtn(x,()=>l),E('button',{type:'button',cls:'nm',onclick:()=>songSheet(x)},E('b',{text:short(x.t)}),E('span',{text:[x.a,x.f].filter(Boolean).join(', ')})),
     spOn()&&x.sp?E('button',{cls:'back',type:'button','aria-label':'Play '+x.t+' now',onclick:()=>startOn(QU.ids.indexOf(x))},'Play'):E('a',{cls:'back',href:link(x,x.sp?'spotify':x.v?'youtube':'spotify'),...out},x.sp||!x.v?'Spotify':'YouTube')))))]:[]));
 }
-function nextList(up,l,go,h='Coming up'){up.replaceChildren(...(l.length?[E('h2',{text:h}),E('ul',{cls:'rows'},l.map((x,i)=>E('li',{},E('div',{cls:'tick pic upr'},E('em',{text:String(i+1)}),thumb(x),E('button',{type:'button',cls:'nm',onclick:()=>songSheet(x)},E('b',{text:short(x.t)}),E('span',{text:[x.a,x.f].filter(Boolean).join(', ')})),go?E('button',{cls:'back',type:'button','aria-label':'Play '+x.t+' now',onclick:()=>go(i)},'Play'):E('a',{cls:'back',href:link(x,'ytmusic'),...out},'Play')))))]:[]))}
+function nextList(up,l,go,h='Coming up'){up.replaceChildren(...(l.length?[E('h2',{text:h}),E('ul',{cls:'rows'},l.map((x,i)=>E('li',{},E('div',{cls:'tick pic upr'},E('em',{text:String(i+1)}),pvBtn(x,()=>l),E('button',{type:'button',cls:'nm',onclick:()=>songSheet(x)},E('b',{text:short(x.t)}),E('span',{text:[x.a,x.f].filter(Boolean).join(', ')})),go?E('button',{cls:'back',type:'button','aria-label':'Play '+x.t+' now',onclick:()=>go(i)},'Play'):E('a',{cls:'back',href:link(x,'ytmusic'),...out},'Play')))))]:[]))}
 
 /* ================= the Google Sheet: the one list every browser shares =================
    Reading needs nothing: the sheet is open to anyone with its link, to look at.
@@ -1912,7 +1912,7 @@ function drawSetup(v){
   const copy=(t,b)=>{const was=b.textContent,done=()=>{b.textContent='Copied';setTimeout(()=>b.textContent=was,2500)};if(!t){toast('The script has not loaded yet. Try again in a moment.');return}navigator.clipboard?.writeText(t).then(done).catch(()=>{const a=E('textarea',{style:'position:fixed;opacity:0'});a.value=t;document.body.append(a);a.select();try{document.execCommand('copy');done()}catch{toast('Copying is not allowed here')}a.remove()})};
   const cp=(label,f)=>{const b=E('button',{cls:'btn',type:'button',style:'width:100%;margin:8px 0'},label);b.onclick=()=>copy(f(),b);return b},li=(...k)=>E('li',{},...k),a=(t,h)=>E('a',{href:h,...out,style:'font-weight:600'},t);
   const u=E('input',{type:'url',placeholder:'https://script.google.com/macros/s/…/exec',autocomplete:'off',autocapitalize:'off',spellcheck:'false'}),id=E('input',{type:'text',placeholder:'32 letters and numbers',autocomplete:'off',autocapitalize:'off',spellcheck:'false'});u.value=GS.u||'';id.value=SP.id||'';
-  const join=()=>{const x=u.value.trim();if(!execOk(x)){toast('That address should start with script.google.com and end with /exec');return}GS.u=x;saveGs();if(ROWON==='youtube'){ROWON='';put('jukebox.rowon','')}syncAll().then(()=>drawSetup(v))},conn=()=>{const x=id.value.trim();if(!/^[0-9a-f]{32}$/i.test(x)){toast('The Client ID is 32 letters and numbers');return}spLogin(x)};
+  const join=()=>{const x=u.value.trim();if(!execOk(x)){toast('That address should start with script.google.com and end with /exec');return}GS.u=x;saveGs();syncAll().then(()=>drawSetup(v))},conn=()=>{const x=id.value.trim();if(!/^[0-9a-f]{32}$/i.test(x)){toast('The Client ID is 32 letters and numbers');return}spLogin(x)};
   v.replaceChildren(E('div',{cls:'w setup'},E('a',{cls:'back',href:'#library',style:'margin-top:8px'},'Library'),E('h1',{style:'font-size:clamp(34px,10vw,52px)',text:'Set-up'}),E('p',{style:'font-size:17px;margin-top:8px',text:'Join the sheet once. After that everything happens by itself.'}),
     E('h2',{cls:'sub',text:'Your Google Sheet'}),E('p',{cls:'okl',text:GS.u?`Joined. ${GS.n?fmt(GS.n)+' songs in the sheet.':''}`:'Not joined yet.'}),
     E('details',{open:!GS.u},E('summary',{text:'Show the steps'}),E('ol',{cls:'steps3'},li('Tap this button. It copies a small script that writes to your sheet and nothing else.',cp('Copy the script',()=>helper)),li('Open ',a('script.google.com/create','https://script.google.com/create'),'. Remove what is there, paste, and tap the save icon.'),li('Tap Deploy, then New deployment. Tap the gear and choose Web app. Execute as: Me. Who has access: Anyone. Tap Deploy.'),li('Google asks you to allow it. It is your own script, so choose Advanced, then Go to the project, then Allow.'),li('Tap the Web app address that appears. A page says your sheet is ready. Tap Connect my jukebox.')),E('label',{cls:'fld'},'Or paste the Web app address here',u),E('button',{cls:'btn fill',type:'button',style:'width:100%;margin-top:10px',onclick:join},'Join the sheet')),
@@ -1921,9 +1921,193 @@ function drawSetup(v){
     (GS.u||SP.id)&&E('div',{},E('h2',{cls:'sub',text:'On another browser'}),E('p',{cls:'note',style:'padding:0 0 6px',text:'Open this link there and it is joined too. Keep it to yourself: whoever has it can add songs to your sheet.'}),cp('Copy my link',()=>RED()+'#connect/'+encodeURIComponent(GS.u||'')+(SP.id?';'+SP.id:''))),E('p',{cls:'note'},'')));
 }
 function takeLink(k){
-  const [u,id]=k.split(';'),x=decodeURIComponent(u||'');if(execOk(x)){GS.u=x;saveGs();if(ROWON==='youtube'){ROWON='';put('jukebox.rowon','')}}if(/^[0-9a-f]{32}$/i.test(id||'')&&!SP.id){SP={id};saveSp()}
+  const [u,id]=k.split(';'),x=decodeURIComponent(u||'');if(execOk(x)){GS.u=x;saveGs();}if(/^[0-9a-f]{32}$/i.test(id||'')&&!SP.id){SP={id};saveSp()}
   location.replace('#library/setup');if(GS.u){const go1=()=>ready.all?syncAll().then(()=>{if(/setup/.test(location.hash))drawSetup($('v-library'))}):setTimeout(go1,600);go1()}
 }
+/* ================= to Spotify, for free =================
+   Spotify's own app brings in a list of songs (Your Library, Import your music). A playlist made this way plays
+   on with the phone locked, plays on the Echo, and counts for Wrapped. Nothing here needs Premium or a developer id. */
+let SPL=get('jukebox.splists',{});/* {name: {at: last saved, n: songs, u: the playlist's own link}} */
+const spClean=n=>String(n||'').replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim(), spName=n=>/^jukebox/i.test(n)?spClean(n):'Jukebox '+spClean(n), spKey=n=>akey(spName(n));
+const spLink=n=>{const u=SPL[spKey(n)]?.u;return /^https:\/\/(open\.spotify\.com\/|spotify\.link\/)/.test(u||'')?u:''};
+/* each song once, the person's own first, and never more than one playlist can hold */
+function spList(l){const k=new Set(),o=[];for(const s of [...l.filter(s=>!s.x),...l.filter(s=>s.x)]){const q=akey(short(s.t))+'|'+akey(lead(s));if(!k.has(q)){k.add(q);o.push(s)}if(o.length>=9900)break}return o}
+const spQ=x=>'"'+String(x??'').replace(/[\r\n]+/g,' ').replace(/"/g,'""')+'"';
+const spCsv=L=>'\ufeff'+['Track name,Artist name,Album,Playlist name,Type,ISRC,Spotify - id',...L.flatMap(([n,l])=>l.map(s=>[short(s.t),lead(s)||(cr(s).mu||[])[0]||'',bare(s.f||''),n,'Playlist','',s.sp||''].map(spQ).join(',')))].join('\r\n');
+const spText=l=>l.map(s=>(lead(s)?lead(s)+' - ':'')+short(s.t)).join('\n');
+/* on a phone the share sheet offers Save to Files; elsewhere it is a download */
+async function giveFile(name,text){
+  const f=new File([text],name,{type:'text/csv'});
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return true}catch(e){if(e?.name==='AbortError')return false}}
+  const u=URL.createObjectURL(f),a=E('a',{href:u,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);return true;
+}
+function toSpotify(name,songs){
+  const nm=spName(name),key=spKey(name),all=spList(songs),was=SPL[key],fresh=was?.at?all.filter(s=>s.at>was.at):[];let only=0;
+  const mark=()=>{SPL[key]={...(SPL[key]||{}),at:Date.now(),n:all.length};put('jukebox.splists',SPL)};
+  const f=E('button',{cls:'btn fill',type:'button'}),c=E('button',{cls:'btn',type:'button'}),pick=fresh.length>0&&fresh.length<all.length&&E('div',{cls:'sg3 sg2',role:'group','aria-label':'Which songs'}),say=E('div',{cls:'say'});
+  const draw=()=>{const l=only?fresh:all;f.textContent='Save the file';c.textContent=l.length===1?'Copy 1 name':`Copy ${fmt(l.length)} names`;
+    f.onclick=async()=>{if(await giveFile(nm+(only?' new':'')+'.csv',spCsv([[nm+(only?' new':''),l]]))){mark();toast('Saved. Now open Spotify')}};c.onclick=()=>{mark();copy(spText(l),c,'Copied')};
+    if(pick)pick.replaceChildren(...[[0,`All ${fmt(all.length)}`],[1,`Only the ${fmt(fresh.length)} new`]].map(([v,t])=>E('button',{type:'button','aria-pressed':String(only===v),onclick:()=>{only=v;draw()}},t)))};draw();
+  say.textContent=`“Alexa, shuffle my ${nm} playlist on Spotify”`;
+  const link=E('input',{type:'url',placeholder:'https://open.spotify.com/playlist/…','aria-label':'Link of the playlist in Spotify',autocomplete:'off',autocapitalize:'off',spellcheck:'false',value:was?.u||''});
+  const keep=()=>{const u=(link.value.match(/https:\/\/(?:open\.spotify\.com\/[^\s?]*playlist\/[A-Za-z0-9]+|spotify\.link\/[A-Za-z0-9]+)/)||[])[0]||'';if(link.value.trim()&&!u){toast('That is not a Spotify playlist link');return}SPL[key]={...(SPL[key]||{}),u};put('jukebox.splists',SPL);toast(u?'Kept. This mix now opens in one tap':'Link taken out');dlg.close();if(tab==='shuffle')drawShuffle()};
+  const sp=[...new Set(all.map(s=>s.sp).filter(Boolean))];
+  sheet(E('h2',{text:nm}),E('p',{text:`${howMany(all.length)}, as a playlist in your own Spotify. The free Spotify is enough. It shuffles them, plays on when the phone is locked, and counts them for Wrapped.`}),
+    was?.u&&E('a',{cls:'btn fill',href:was.u,...out,style:'width:100%;margin-top:10px'},'Open it in Spotify'),
+    E('ol',{cls:'st'},E('li',{},'Take the list with you.',pick,E('div',{cls:'two',style:'margin-top:8px'},f,c)),
+      E('li',{},'Open ',E('a',{href:'https://open.spotify.com/collection/playlists',...out,style:'font-weight:600'},'Spotify'),'. Tap Your Library, go to the very bottom, and tap Import your music.'),
+      E('li',{},'Choose to upload a file, or to paste text. Name it ',E('b',{text:nm}),'.'),
+      E('li',{},'Press play there, or say:',say)),
+    E('h3',{text:'One tap from then on'}),E('p',{text:'In Spotify, open the playlist, tap Share, Copy link, and paste it here.'}),E('div',{cls:'fld1'},link,E('button',{cls:'btn',type:'button',onclick:keep},'Keep')),
+    sp.length>1&&E('h3',{text:'On a computer'}),sp.length>1&&E('p',{text:`${fmt(sp.length)} of these have an exact Spotify link. Copy them, open a new playlist in Spotify’s computer app and press Ctrl+V.`}),sp.length>1&&E('button',{cls:'btn',type:'button',style:'margin-top:10px',onclick:e=>copy(sp.map(x=>'https://open.spotify.com/track/'+x).join('\n'),e.currentTarget)},`Copy ${fmt(sp.length)} links`));
+}
+/* every mix at once: one file, with the playlist's name next to each song */
+function everyMix(){
+  const keep1=FL,L=[],take1=(n,f)=>{FL=f;const l=spList(poolOf().map(x=>x.s));if(l.length>=12)L.push([spName(n),l.slice(0,500)])};
+  try{for(const [t,,f] of MIX)if(!/^(Right now|Just added)$/.test(t))take1(t,f());
+    for(const m of [1,0,3,4,6,9,10,11])take1(MOODS[m],{m:[String(m)]});
+    metas();const c=new Map();for(const x of META)if(!x.s.x)for(const w of x.w)if(!/^(none|trad|instrumental)$/.test(w))c.set(w,(c.get(w)||0)+1);
+    for(const [w] of [...c].sort((a,b)=>b[1]-a[1]).slice(0,12))take1(LABEL.w.get(w),{w:[w]})}finally{FL=keep1}
+  return L;
+}
+function everySheet(){
+  const L=everyMix(),n=L.reduce((a,[,l])=>a+l.length,0),b=E('button',{cls:'btn fill',type:'button',style:'width:100%',onclick:async()=>{if(await giveFile('My jukebox for Spotify.csv',spCsv(L))){const at=Date.now();for(const [m,l] of L)SPL[spKey(m)]={...(SPL[spKey(m)]||{}),at,n:l.length};put('jukebox.splists',SPL);toast('Saved. Now open Spotify')}}},'Save the file');
+  sheet(E('h2',{text:'All the mixes, once'}),E('p',{text:`${L.length} playlists in one file, up to 500 songs in each. In Spotify, tap Your Library, go to the very bottom, tap Import your music, and upload it.`}),E('p',{text:'Try one mix by itself first. If Spotify puts this file into one long playlist, delete that one and bring the mixes in one at a time.'}),b,
+    E('ul',{cls:'rows',style:'margin-top:14px'},L.map(([m,l])=>E('li',{},E('div',{cls:'row'},E('span',{},E('b',{text:m})),E('i',{text:fmt(l.length)}))))));
+}
+/* what a shuffle is called, from what was chosen */
+let mixNow=null;
+function poolName(){
+  if(FL.x)return FL.x.n;if(mixNow&&JSON.stringify(mixNow[1])===JSON.stringify(FL))return mixNow[0];
+  const a=FAC.flatMap(([k])=>(FL[k]||[]).slice(0,3).map(v=>facName(k,v)));return a.length?a.slice(0,3).join(' '):'everything';
+}
+
+/* ================= poets: people whose poems became songs ================= */
+let PINFO=new Map();/* key: {n, yr, g, line} */
+const poetYears=p=>!p.yr?'':p.yr.endsWith('-')?'born '+p.yr.slice(0,-1):p.yr.replace('-',' to ');
+const poetToday=()=>{const m=new Map();for(const s of mine){const p=PINFO.get(akey(cr(s).ly||''));if(p)m.set(p,(m.get(p)||0)+1)}const l=[...m.keys()].sort((a,b)=>a.n<b.n?-1:1);return l.length?l[(day()*37)%l.length]:null};
+const duo=k=>E('nav',{cls:'duo w','aria-label':'Lyricists or poets'},[['lyricists','Lyricists'],['lyricists/poets','Poets']].map(([h,t])=>E('a',{href:'#'+h,'aria-current':k===t?'page':null},t)));
+function drawPoets(v){
+  const by1=new Map();for(const s of mine){const p=PINFO.get(akey(cr(s).ly||''));if(p)(by1.get(p)||by1.set(p,[]).get(p)).push(s)}
+  const all=[...PINFO.values()].filter(p=>by1.has(p)),songs=all.flatMap(p=>by1.get(p)),G=[...new Set(all.map(p=>p.g))],t=poetToday(),ti=t?num(akey(t.n))%8:0;
+  const to=n=>{const p=poet(n)||TEN.find(p=>p.w===n);return p?'#lyricists/'+(p.k||'w/'+encodeURIComponent(n)):whoHref(n)};
+  const jump=E('div',{cls:'chips w'},G.map((g,i)=>E('button',{type:'button',onclick:()=>$('pg'+i)?.scrollIntoView({behavior:calm?'auto':'smooth'})},g)));
+  v.replaceChildren(E('header',{cls:'top w'},E('h1',{text:'Poets'}),E('p',{text:`${all.length} poets whose poems became songs. You keep ${fmt(songs.length)} of those songs.`})),duo('Poets'),
+    E('div',{cls:'w'},E('div',{cls:'two shuf2'},E('button',{cls:'go',type:'button',onclick:()=>toSpotify('Poets',songs)},'Send to Spotify'),E('button',{cls:'btn',type:'button',onclick:()=>{FL={o:['poet']};mixNow=['Poets',{o:['poet']}];location.hash='shuffle'}},'Shuffle them'))),
+    t&&E('a',{cls:'poetday',href:to(t.n)},E('div',{cls:'bigplate'},cloth(cv=>paint(cv,{c:LPAL[ti]},2,0,plateFn('po'+akey(t.n),t.n,ti),2,2))),dress(E('div',{cls:'pathbody'},E('div',{cls:'w'},E('p',{style:'font-weight:600',text:'Poet of the day'}),E('h2',{text:t.n}),E('p',{text:poetYears(t)+'. '+t.line}),E('p',{cls:'st1',text:'Hear '+howMany(by1.get(t).length)}))),LDR[ti])),
+    jump,E('div',{cls:'sheetbody'},E('div',{cls:'w'},G.map((g,i)=>[E('h2',{id:'pg'+i,text:g}),E('ul',{cls:'rows'},all.filter(p=>p.g===g).map(p=>{const n=by1.get(p).length,k=num(akey(p.n))%8;
+      return E('li',{},E('a',{cls:'poet',href:to(p.n)},dress(E('span',{cls:'pf'},E('em',{text:p.n.replace(/^(Sant|Shah|Mian|Mir|Lord) /,'')[0]}),portrait(p.n,'fill')),LDR[k]),E('span',{},E('b',{text:p.n}),E('i',{text:poetYears(p)}),E('span',{text:p.line})),E('u',{text:fmt(n)})))}))]).flat())));
+}
+/* ================= previews: the part of a song people come back to =================
+   Two sources, both played live and never kept.
+   1. The moment most people replay on YouTube, once hooks.json (from the GitHub job) knows it. It plays in YouTube's own player.
+   2. The half minute that Apple Music or Deezer gives away for each song, chosen by the people who released it. */
+let HOOK={};/* youtube id: second */
+let PV=null, PVN=0, PVK=get('jukebox.pvk','hot'), AU=null, PVY=null, pvClock=0;
+const clips=new Map();
+/* an iPhone lets sound start later only from a player that a tap has already started once */
+const hush='data:audio/wav;base64,'+btoa('RIFF\xb4\x01\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x90\x01\0\0'+'\x80'.repeat(400));
+function wakeAudio(){
+  if(!AU){const u=AU=new Audio(),mine1=()=>u===AU&&u.real&&PV?.kind==='clip';u.preload='auto';
+    u.addEventListener('ended',()=>{if(mine1())pvEnd()});u.addEventListener('playing',()=>{if(mine1()){PV.st='on';PV.stuck=0;drawPv()}});
+    u.addEventListener('pause',()=>{if(mine1()&&PV.st==='on'&&!u.ended){PV.st='off';drawPv()}});u.addEventListener('error',()=>{if(mine1()){clips.delete(PV.s.id);pvMiss()}})}
+  if(!AU.woke){AU.woke=1;AU.real=0;AU.src=hush;AU.play()?.catch?.(()=>{AU.woke=0})}
+}
+const okClip=u=>{try{const h=new URL(String(u||'').replace(/^http:/,'https:'));return h.protocol==='https:'&&/(^|\.)(apple\.com|mzstatic\.com|dzcdn\.net|deezer\.com)$/.test(h.hostname)?h.href:''}catch{return ''}};
+/* the clip that goes with this very song: the title must match, and a singer, composer or film with it */
+function clipOf(s){
+  const h=clips.get(s.id);if(h&&h.x>Date.now())return h.p;
+  const t=short(s.t),who=[...names(s.a),...cr(s).mu],f=bare(s.f||''),am=/^\d+\.(\d+)$/.exec(APPLE[s.id]||'');
+  const best=l=>{let b=null,bs=0;for(const r of l){if(!r.u||!alike(r.t,t))continue;const w=shares(who,r.a),al=f&&(alike(r.f,f)||akey(r.t).includes(akey(f))&&akey(f).length>3),v=(w?3:0)+(al?2:0)+(akey(bare(r.t))===akey(bare(t))?1:0)-(/karaoke|lo-?fi|slowed|remix|cover|tribute|8d|instrumental/i.test(r.t+' '+r.f)&&!/karaoke|lo-?fi|slowed|remix|cover|tribute|8d|instrumental/i.test(s.t)?2.5:0);if((w||al)&&v>bs){bs=v;b=r}}return b};
+  const apple=r=>({t:r.trackName||'',a:r.artistName||'',f:r.collectionName||'',u:okClip(r.previewUrl),page:okPage(r.trackViewUrl||'').replace(/&uo=\d+/,''),from:'Apple Music'});
+  const viaApple=async()=>{
+    if(am){const r=((await itunes(`https://itunes.apple.com/lookup?id=${am[1]}&country=IN`)).results||[]).map(apple).find(r=>r.u);if(r)return r}
+    const go=async q=>best(((await itunes(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=IN&entity=song&limit=25`)).results||[]).map(apple));
+    return await go(t+' '+(lead(s)||who[0]||''))||(f&&akey(f)!==akey(t)?await go(t+' '+f):null)};
+  const viaDeezer=async()=>best(((await jsonp(`https://api.deezer.com/search/track?q=${encodeURIComponent(t+' '+(lead(s)||f))}&limit=20`)).data||[]).map(r=>({t:r.title||'',a:r.artist?.name||'',f:r.album?.title||'',u:okClip(r.preview),page:okPage(r.link||''),from:'Deezer'})));
+  const p=(async()=>await ask('pa',viaApple)||await ask('pd',viaDeezer))();
+  /* Deezer's addresses run out after a while, so nothing is trusted for long */
+  clips.set(s.id,{p,x:Date.now()+9e5});p.then(r=>{if(!r)clips.set(s.id,{p,x:Date.now()+12e4})});if(clips.size>300)clips.delete(clips.keys().next().value);return p;
+}
+/* everything else that makes a sound stops */
+function quiet1(){try{PL?.pl?.pauseVideo?.()}catch{}if(air){offAir();if(/^explore\/radio/.test(cur))show()}}
+async function pvFrom(s,list,o={}){
+  if(PV&&s&&PV.s?.id===s.id&&!o.auto){pvToggle();return}
+  wakeAudio();quiet1();const a=PV={l:s?[s]:[],at:0,s,auto:!!o.auto,inl:!!o.inl,miss:0,st:'load'};
+  let l=[];try{l=(await (typeof list==='function'?list():list)||[]).filter(Boolean)}catch{}if(PV!==a)return;
+  if(l.length){a.l=l;a.at=s?Math.max(0,l.findIndex(x=>x.id===s.id)):0}if(!a.l.length){PV=null;drawPv();toast('No songs to preview here');return}
+  pvSong();
+}
+async function pvSong(force){
+  const a=PV,n=++PVN;if(!a)return;const s=a.s=a.l[a.at],v=vid(s),hot=v?HOOK[v]||0:0;if(!AU)wakeAudio();try{AU.real=0;AU.pause()}catch{}try{PVY?.pauseVideo?.()}catch{}
+  Object.assign(a,{st:'load',t:0,d:30,kind:'',page:'',from:'',hot:hot>0,done:0});drawPv();
+  const first=force||(hot&&!a.inl&&PVK==='hot'?'tube':'clip');
+  if(first==='tube'&&v)return pvTube(v,hot,n);
+  const c=await clipOf(s);if(PV!==a||n!==PVN)return;
+  if(c){a.kind='clip';a.page=c.page;a.from=c.from;a.u=c.u;drawPv();AU.src=c.u;AU.real=1;pvWatch(a,n);AU.play().catch(e=>{if(PV===a&&n===PVN&&e?.name!=='AbortError'){if(e?.name==='NotAllowedError'){a.st='off';drawPv()}}});pvNextReady(a);return}
+  if(v&&!a.inl&&!a.noTube)return pvTube(v,hot,n);
+  pvMiss();
+}
+/* on some iPhones the sound stays stuck after the app was away; a fresh player and one more tap bring it back */
+const pvWatch=(a,n)=>setTimeout(()=>{if(PV===a&&n===PVN&&a.kind==='clip'&&a.st!=='on'&&a.st!=='end'&&!(AU.currentTime>0)){AU.real=0;try{AU.pause()}catch{}AU=null;a.st='off';a.stuck=1;drawPv()}},7000);
+/* the next clip is looked up while this one plays */
+const pvNextReady=a=>setTimeout(()=>{const x=PV===a&&a.l[a.at+1];if(x&&!(HOOK[vid(x)]&&PVK==='hot'))clipOf(x)},1500);
+function pvTube(v,hot,n){
+  const a=PV,at=hot||45;a.kind='tube';a.hot0=at;a.from='YouTube';a.page='https://www.youtube.com/watch?v='+v+'&t='+at;drawPv();
+  const go=()=>{if(PV===a&&n===PVN)PVY.loadVideoById({videoId:v,startSeconds:at,endSeconds:at+30})};
+  if(PVY?.loadVideoById){go();return}
+  ytApi().then(()=>{if(PV!==a)return;if(PVY){PVY.go=go;if(PVY.loadVideoById)go();return}
+    PVY=new YT.Player('pvy',{width:'100%',height:'100%',videoId:v,playerVars:{playsinline:1,rel:0,autoplay:1,start:at,end:at+30},events:{onReady:e=>{(e.target.go||go)()},
+      onStateChange:e=>{const p=PV;if(!p||p.kind!=='tube')return;if(e.data===1){p.st='on';p.ever=1;drawPv()}else if(e.data===2&&!p.done){p.st='off';drawPv()}else if(e.data===0&&p.t>3)pvEnd()},
+      onError:()=>{const p=PV;if(!p||p.kind!=='tube')return;p.noTube=1;pvSong('clip')}}})}).catch(()=>{if(PV===a){a.noTube=1;pvSong('clip')}});
+}
+function pvEnd(){const a=PV;if(!a||a.done)return;a.done=1;a.st='end';if(a.kind==='tube')try{PVY.pauseVideo()}catch{}if(a.auto)pvNext(1);else drawPv()}
+function pvMiss(){const a=PV;if(!a)return;a.miss++;a.kind='';if(a.auto&&a.miss<6&&a.at<a.l.length-1){pvNext(1);return}a.auto=false;a.st='none';drawPv()}
+function pvNext(d){const a=PV;if(!a)return;if(a.at+d>=a.l.length){const n=a.l.length;pvStop();toast(n>1?'That was the last one':'That was it');return}a.at=Math.max(0,a.at+d);pvSong()}
+function pvToggle(){
+  const a=PV;if(!a)return;wakeAudio();
+  if(a.st==='end'||a.st==='none'){pvSong(a.kind||undefined);return}
+  if(a.kind==='clip'){if(a.st==='on')AU.pause();else{if(!AU.real){AU.src=a.u;AU.real=1}AU.play().catch(()=>{});pvWatch(a,PVN)}}else if(a.kind==='tube'){a.st==='on'?PVY?.pauseVideo?.():PVY?.playVideo?.()}
+}
+function pvStop(){if(!PV)return;PV=null;PVN++;try{AU.real=0;AU.pause()}catch{}try{PVY?.stopVideo?.()}catch{}drawPv()}
+/* the panel at the foot of the page */
+function drawPv(){
+  const p=$('pv');if(!p)return;const a=PV;document.body.classList.toggle('pving',!!a);p.hidden=!a?.s;pvMark();clearInterval(pvClock);drawMini();if(!a||!a.s)return;
+  const s=a.s,tube=a.kind==='tube',k=kept(s.id),row=$('pvm');p.classList.toggle('vid',tube);$('pvv').hidden=!tube;dress(p,look(s));
+  const note=a.st==='load'?'Finding the best part…':a.st==='none'?'No preview of this one.':a.stuck&&a.st==='off'?'Tap Play once more.':tube?(a.hot?'The part people replay most':'From the middle')+(a.ever?'':'. If it does not start, tap the picture.'):`Half a minute from ${a.from}`;
+  row.replaceChildren(!tube&&(a.th?.id===s.id?a.th.e:(a.th={id:s.id,e:thumb(s)}).e)||'',E('button',{type:'button',cls:'nm',onclick:()=>songSheet(s)},E('b',{text:short(s.t)}),E('span',{text:[s.a,!tube&&cr(s).ly&&'words '+cr(s).ly].filter(Boolean).join(', ')}),E('i',{role:'status',text:note})),
+    E('button',{type:'button',cls:'px','aria-label':'Close the preview',onclick:pvStop},'×'),
+    E('div',{cls:'pb'},E('button',{type:'button',cls:'m',onclick:pvToggle,disabled:a.st==='load'},a.st==='on'?'Pause':a.st==='end'||a.st==='none'?'Again':a.st==='load'?'…':'Play'),
+      E('button',{type:'button',onclick:()=>{wakeAudio();pvNext(1)}},'Next'),
+      E('button',{type:'button',disabled:k,onclick:e=>{if(add([s.id])){roll();drawPv()}}},k?'Kept':'Add'),
+      a.page?E('a',{href:a.page,...out,'aria-label':'Whole song on '+a.from},tube?'YouTube':a.from==='Deezer'?'Deezer':'Apple'):'',
+      a.hot&&vid(s)?E('button',{type:'button',cls:'sw',onclick:()=>{PVK=tube?'clip':'hot';put('jukebox.pvk',PVK);wakeAudio();pvSong()}},tube?'Short clip':'Play the most replayed part'):''));
+  if(a.st==='on')pvClock=setInterval(pvTick,250);pvTick();
+}
+function pvTick(){
+  const a=PV;if(!a)return;if(a.kind==='clip'){a.t=AU?.currentTime||0;a.d=isFinite(AU?.duration)&&AU.duration>1?AU.duration:30}else if(a.kind==='tube'&&a.st==='on'){const t=PVY?.getCurrentTime?.();if(t>=a.hot0-2)a.t=Math.max(0,t-a.hot0);if(a.t>=30.5){pvEnd();return}}
+  $('pvp').style.transform=`scaleX(${a.st==='load'?0:Math.min(1,a.t/a.d)})`;
+  const left=Math.max(0,Math.ceil(a.d-a.t));document.querySelectorAll('.pvx').forEach(b=>{if(b.dataset.p===a.s.id)b.lastChild.textContent=a.st==='on'?`Pause, ${left} s left`:a.st==='load'?'Finding the best part…':a.st==='none'?'No preview of this one':b.dataset.l});
+}
+const pvMark=()=>{const a=PV,id=a?.s?.id;document.querySelectorAll('.pvb,.pvx').forEach(b=>{const me=!!id&&b.dataset.p===id,on=me&&(a.st==='on'||a.st==='load');b.classList.toggle('on',on);if(b.classList.contains('pvb'))b.setAttribute('aria-label',(on?'Pause the preview of ':'Preview ')+b.dataset.l);else if(!me)b.lastChild.textContent=b.dataset.l})};
+const PVI='<svg viewBox="0 0 24 24" aria-hidden="true"><path class="pl" d="M8 5v14l11-7z"/><path class="pa" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+/* a cover (or a track number) that plays */
+function pvBtn(s,list,num1){
+  if(!COVERS)return num1!=null?E('em',{text:String(num1)}):thumb(s);
+  const b=E('button',{cls:'pvb'+(num1!=null?' n':''),type:'button','data-p':s.id,'data-l':short(s.t),'aria-label':'Preview '+short(s.t),onclick:e=>{e.preventDefault();e.stopPropagation();pvFrom(s,list)}},num1!=null?E('em',{text:String(num1)}):thumb(s));
+  b.insertAdjacentHTML('beforeend',PVI);if(PV?.s?.id===s.id&&PV.st==='on')b.classList.add('on');return b;
+}
+/* the same, laid over a tile that leads somewhere else: a person, an album, a genre */
+function pvOver(tile,name,list,one){
+  if(!COVERS)return tile;const b=E('button',{cls:'pvb ov',type:'button','data-p':one||'','data-l':name,'aria-label':'Preview '+name,onclick:e=>{e.preventDefault();e.stopPropagation();const s=one&&by.get(one);s?pvFrom(s,list):pvFrom(null,list,{auto:1})}});
+  b.insertAdjacentHTML('beforeend',PVI);return E('div',{cls:'pvw'},tile,b);
+}
+/* a button in words */
+function pvText(s,list,cls='btn',label='Hear the best part',inl){
+  if(!COVERS)return null;const b=E('button',{cls:cls+' pvx',type:'button','data-p':s.id,'data-l':label,onclick:e=>{e.stopPropagation();pvFrom(s,list,{inl})}});b.insertAdjacentHTML('beforeend',PVI);b.append(E('span',{text:label}));return b;
+}
+/* all of a list, half a minute each */
+const pvAll=list=>COVERS&&E('button',{cls:'pvall',type:'button',onclick:()=>pvFrom(null,list,{auto:1})},'Play the previews');
 /* ---------- Library ---------- */
 let seg='moods', lq='', shown=60;
 const rowOf=s=>{const x=notes.get(s.id);return E('li',{},E('button',{cls:COVERS?'row pic':'row',type:'button',onclick:()=>songSheet(s)},thumb(s),E('span',{},E('b',{text:s.t}),E('span',{text:[s.a,s.f].filter(Boolean).join(', ')}),x?.n&&E('span',{style:'color:var(--text)',text:x.n})),x?.s?E('i',{text:x.s+(x.s===1?' star':' stars')}):s.mine&&E('i',{text:'Added'})))};
@@ -1983,7 +2167,7 @@ function drawList(k,val){
   const own2=!/^(later|skipped)$/.test(k);let sk=sortNow('songs','new'),order=own2?sorted(here,sk):here,n=60;const rw=s=>k==='later'?E('li',{},E('button',{cls:COVERS?'row pic':'row',type:'button',onclick:()=>songSheet(s)},thumb(s),E('span',{},E('b',{text:s.t}),E('span',{text:s.a})),E('i',{text:days(later.get(s.id).due)}))):rowOf(s),fill=()=>{ul.replaceChildren(...order.slice(0,n).map(rw));more.hidden=order.length<=n};more.onclick=()=>{n+=60;fill()};
   const fl=E('ul',{cls:'rows'}),fdraw=()=>fl.replaceChildren(...sortedFolders(sub,sortNow('folders',sub.some(i=>/\(\d{4}\)$/.test(fold[i][0]))?'ynew':'many')).map(i=>linkRow(fold[i][0],'',cnt.get(i),'#library/f/'+i))),subs1=E('div',{},sub.length>2&&sortBar('folders',sub.some(i=>/\(\d{4}\)$/.test(fold[i][0]))?'ynew':'many',fdraw),fl);fdraw();
   v.replaceChildren(E('div',{cls:'listtop'},cloth(cv=>paint(cv,l,2,3))),E('div',{cls:'w lh'},E('a',{cls:'back',href:up},back),E('h1',{text:name}),E('p',{text:!list.length&&NOTHING_YET[k]||(list.length===1?'1 song':fmt(list.length)+' songs')+(lead1?'. '+lead1:'')}),
-    k==='nowords'&&list.length>0&&lookButton(),own1&&list.length>0&&E('div',{cls:'three'},(list.length<20||list.filter(vid).length>9)&&rowButton(list),shufBtn(name,list),E('button',{cls:'btn',type:'button',onclick:()=>playList(name,list)},'One by one'),E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(name,list)},'Make a playlist')),
+    k==='nowords'&&list.length>0&&lookButton(),own1&&list.length>0&&E('div',{cls:'three'},(list.length<20||list.filter(vid).length>9)&&rowButton(list),shufBtn(name,list),E('button',{cls:'btn',type:'button',onclick:()=>playList(name,list)},'One by one'),E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(name,list)},'Send to Spotify')),
     k==='f'&&E('div',{cls:'two',style:'margin:2px 0 10px'},E('button',{cls:'btn',type:'button',onclick:()=>addSheet({path:fpath(+val)})},'Add songs here'),E('button',{cls:'btn',type:'button',onclick:()=>newFolder(fpath(+val))},'New folder')),list.length>12&&k!=='later'&&find1,(xs=>xs.length>0&&(k==='known'||k==='f'&&fold[val][1]<0)&&E('button',{cls:'back',type:'button',style:'text-decoration:underline',onclick:()=>takeOut(xs.map(s=>s.id),k==='known'?'leave your library':'I added leave '+name)},`Take out the ${fmt(xs.length)} songs I added`))(list.filter(s=>s.x&&!notes.get(s.id)?.s)),
     sub.length>0&&subs1,own2&&here.length>1&&sortBar('songs','new',v2=>{sk=v2;find1.isConnected&&find1.value.trim()?find1.oninput():(order=sorted(here,sk),n=60,fill())}),ul,more,E('p',{cls:'note',text:k==='m'||k==='t'?'I sorted the moods and themes myself, from titles, films and singers, so a few songs may sit in the wrong place.':''})));
   fill();
@@ -2106,17 +2290,7 @@ function editSheet(s){
     s.x&&!p&&E('button',{cls:'btn',type:'button',style:'width:100%;margin-top:18px',onclick:()=>{dlg.close();skip([id]);changed(1);roll()}},'Remove from library'),
     p&&E('button',{cls:'btn',type:'button',style:'width:100%;margin-top:18px',onclick:()=>{backAll('picks',[id]);dlg.close();changed(1);roll();toast(`Removed. You now have ${fmt(total())} songs.`)}},'Remove from library'));
 }
-function playlistSheet(name,songs){
-  const u=[],k=new Set();for(const s of songs){const q=(s.t+'|'+lead(s)).toLowerCase();if(!k.has(q)){k.add(q);u.push(s)}}
-  const NN=200,parts=Math.ceil(u.length/NN),sp=[...new Set(u.map(s=>s.sp).filter(Boolean))];let i=0;
-  const nm=()=>name.replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim()+(parts>1?' '+(i+1):'');
-  const b=E('button',{cls:'btn fill',type:'button'}),line=E('div',{cls:'say'}),part=parts>1&&E('select',{id:'part','aria-label':'Part',cls:'btn',onchange:e=>{i=+e.target.value;draw()}},Array.from({length:parts},(_,j)=>E('option',{value:String(j),text:`Part ${j+1} of ${parts}`})));
-  const draw=()=>{const c=u.slice(i*NN,i*NN+NN);b.textContent=c.length===1?'Copy 1 name':`Copy ${c.length} names`;b.onclick=()=>copy(c.map(s=>(lead(s)?lead(s)+' - ':'')+short(s.t)).join('\n'),b,'Copied');line.textContent=`“Alexa, play my ${nm()} playlist from Spotify”`};draw();
-  sheet(E('h2',{text:'Playlist: '+name}),E('p',{text:u.length===1?'1 song.':fmt(u.length)+' songs.'}),
-    E('ol',{cls:'st'},E('li',{},parts>1?'Copy the names, 200 at a time.':'Copy the names.',E('div',{cls:parts>1?'two':'',style:'margin-top:8px'},part,b)),
-      E('li',{},'Open ',E('a',{href:'https://soundiiz.com',...out,style:'font-weight:600'},'soundiiz.com'),' (free for 200 songs a playlist), import a playlist from text, paste, and send it to Spotify. Name it as below.'),E('li',{},'Then say:',line)),
-    sp.length>1&&E('h3',{text:'On a computer'}),sp.length>1&&E('p',{text:`${fmt(sp.length)} of these have an exact Spotify link. Copy them, open a playlist in Spotify’s computer app and press Ctrl+V.`}),sp.length>1&&E('button',{cls:'btn',type:'button',style:'margin-top:10px',onclick:e=>copy(sp.map(x=>'https://open.spotify.com/track/'+x).join('\n'),e.currentTarget)},`Copy ${fmt(sp.length)} links`));
-}
+const playlistSheet=(name,songs)=>toSpotify(name,songs);
 async function saveCsv(){
   const q=x=>'"'+String(x??'').replace(/"/g,'""')+'"', rows=['Track name,Artist name,Album,Year,Words,Music,Playlist name,Mood,Stars,Note,Spotify link,YouTube link'];
   for(const s of mine){const c=cr(s),x=notes.get(s.id);rows.push([s.t,s.a,s.f,s.y||c.y||'',c.ly,c.mu.join('; '),fpath(s.fo),MOODS[s.m]||'',x?.s||'',x?.n||'',s.sp?'https://open.spotify.com/track/'+s.sp:'',s.v?'https://www.youtube.com/watch?v='+s.v:''].map(q).join(','))}
@@ -2168,7 +2342,7 @@ async function widen(){
   PEOPLE=dy.map(x=>{const q=x[1]?null:PK.get(akey(p.p.find(z=>z[0]===x[0])[1]));return {k:x[0],n:x[1]||q.n,b:x[2],by:x[3],d:x[4],dy:x[5],keys:[x[1]||q.n,...(q?[q.w]:[]),...x[6]].map(akey),line:x[7]}});
   NAMES=nm;SHELF=sh2;WCL=cl;cl.forEach((c,i)=>c[6].forEach(id=>WOF.has(id)||WOF.set(id,i)));
   VOX=vo.v;vo.v.forEach((x,i)=>x[3].forEach(([id])=>VOF.has(id)||VOF.set(id,i)));vo.g.forEach(g=>GUIDE.set(g[0],g));
-  FEELS=await load('feel').catch(()=>({}));await readGuide();CHK=new Set(await load('check').catch(()=>[]));try{/* poets who were sung, from India and everywhere */for(const r of await load('poetry')){const o=reg({id:r[0],t:r[1],a:r[2],f:r[3],y:r[4],m:r[5],gi:GID.get(r[6]),th:[],g:13,v:r[7],sp:r[8],fp:r[9]});if(!cr(o).ly)o.c={...NONE,...(o.c||{}),ly:r[10],y:r[4]}}POETSUNG=await load('poetsung')}catch{}
+  FEELS=await load('feel').catch(()=>({}));await readGuide();CHK=new Set(await load('check').catch(()=>[]));try{/* poets who were sung, from India and everywhere */for(const r of await load('poetry')){const o=reg({id:r[0],t:r[1],a:r[2],f:r[3],y:r[4],m:r[5],gi:GID.get(r[6]),th:[],g:13,v:r[7],sp:r[8],fp:r[9]});if(!cr(o).ly)o.c={...NONE,...(o.c||{}),ly:r[10],y:r[4]}}POETSUNG=await load('poetsung');for(const [n,yr,g,line] of await load('poetlines'))PINFO.set(akey(n),{n,yr,g,line})}catch{}
   countFeel();if(COVERS){HIST0=await load('hist').catch(()=>null);HEARD=await load('heard').catch(()=>({}));FIX=await load('fix').catch(()=>({}));SHEET0=await load('sheetAt').catch(()=>'')}ready.all=true;rebuild();buildMine();learnCovers();readAuto().catch(()=>{});readSheet(1).then(()=>pushSheet()).catch(()=>{});if(tab==='shuffle')show();
 }
 async function start(){
@@ -2181,7 +2355,7 @@ async function start(){
       const k=p=>akey(String(p.t||''))+'|'+akey(lead({a:String(p.a||'')})),have=new Set(Object.values(P).flatMap(y=>Object.values(y.items||{})).filter(Boolean).map(k));P[d]={items:Object.fromEntries(Object.entries(x.items).filter(([,p])=>!have.has(k(p))))}}
     put('jukebox.packs',got);put('jukebox.saved',srv);
   }catch{}
-  spBack().catch(()=>{});SROW=COVERS?get('jukebox.sheetrows',{}):{};TOSEND=new Set(get('jukebox.tosend',[]));if(COVERS&&!get('jukebox.fixed1',0))try{for(const i of await load('resend'))TOSEND.add(i);put('jukebox.tosend',[...TOSEND]);put('jukebox.fixed1',1)}catch{}rebuild();BASE=window.NB||6520;show();window.speechSynthesis?.getVoices?.();
+  spBack().catch(()=>{});SROW=COVERS?get('jukebox.sheetrows',{}):{};TOSEND=new Set(get('jukebox.tosend',[]));if(COVERS&&!get('jukebox.fixed2',0))try{for(const i of await load('resend'))TOSEND.add(i);put('jukebox.tosend',[...TOSEND]);put('jukebox.fixed2',1)}catch{}rebuild();BASE=window.NB||6520;show();window.speechSynthesis?.getVoices?.();
   try{
     for(const [id,name,line,steps] of await load('paths')){const p={id,name,line,steps:[]};PATHS.push(p);
       steps.forEach((x,n)=>{const e=x[14]||[],s={id:x[0],t:x[4],a:x[5],f:x[6],y:x[7],m:x[8],g:x[9],v:x[10],sp:x[11],fp:x[12],th:x[13]};if(e.length)s.c={al:e[0],ly:e[1],mu:e[2],y:e[3]};if(e[4]>=0)VOF.set(s.id,e[4]);if(e[5])GUIDE.set(s.id,e[5]);if(e[6]>=0)WOF.set(s.id,e[6]);by.set(s.id,s);const q={id:s.id,why:x[1],fact:x[2],h:x[3],p,n};p.steps.push(q);STEP.set(s.id,q)})}

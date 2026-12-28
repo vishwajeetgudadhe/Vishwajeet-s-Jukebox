@@ -6,6 +6,7 @@
   python3 jukebox.py links    YouTube videos that are gone              -> links.json
   python3 jukebox.py apple    each song's own page on Apple Music       -> apple.json
   python3 jukebox.py tube     each song's own page on YouTube Music     -> youtube.json
+  python3 jukebox.py hooks    the part of each song people replay most  -> hooks.json
   python3 jukebox.py spotify  each song's own track on Spotify          -> spotify.json
   python3 jukebox.py save "message"   commits whatever changed
 
@@ -25,6 +26,7 @@ SHEET = os.environ.get('SHEET_CSV', 'https://docs.google.com/spreadsheets/d/1yiw
 SPID, SPSECRET = os.environ.get('SPOTIFY_ID', '').strip(), os.environ.get('SPOTIFY_SECRET', '').strip()
 SPAPI, SPAUTH = os.environ.get('SPOTIFY_API', 'https://api.spotify.com/v1'), os.environ.get('SPOTIFY_AUTH', 'https://accounts.spotify.com/api/token')
 YTKEY = os.environ.get('YOUTUBE_KEY', '').strip()
+YTSITE = os.environ.get('YT_SITE', 'https://www.youtube.com')
 QUICK = float(os.environ.get('QUICK', '1'))          # tests set this to 0, so nothing waits
 EVENT = os.environ.get('GITHUB_EVENT_NAME', '')
 AGENT = 'MyJukebox/1.0 (https://github.com/%s) python-urllib' % os.environ.get('GITHUB_REPOSITORY', 'my-jukebox')
@@ -789,6 +791,137 @@ def spotify():
     tell('**Spotify:** %d new direct links, %d songs in all. %d are not on Spotify%s. %d still to look up. %s' % (found, sum(1 for s in mine if s['sp']) + found, len(none), ', %d of them found on YouTube today' % tubes if tubes else '', left, stop))
 
 
+def pool_songs(d):
+    """the songs offered in Listen and Explore, in the shape library() uses"""
+    N, out = d['credits']['n'], {}
+
+    def put(i, t, a, f, y, v, mu=()):
+        out.setdefault(i, dict(h=0, id=i, t=t, a=a or '', f=f or '', y=y or 0, ly='', mu=list(mu), p='', m=-1, v=v or '', sp='', at=0, x=.5, s=0, n=''))
+    for x in d['since'] + d['older']:
+        put(x[0], x[1], x[2], x[3], x[4], x[8])
+    for x in d['atlas']['s']:
+        put(x[0], x[1], x[2], '', x[3], x[5])
+    for x in d['hindi']:
+        put(x[0], x[1], x[2], x[3], x[4], x[5], [N[k] for k in x[8] if N[k]])
+    return list(out.values())
+
+
+def hook(j):
+    """the second where the part people replay most begins, out of what YouTube sends with a video's page; 0 if it has no curve"""
+    marks, label = [], 0
+    for m in (((j.get('frameworkUpdates') or {}).get('entityBatchUpdate') or {}).get('mutations') or []):
+        e = (m.get('payload') or {}).get('macroMarkersListEntity') or {}
+        l = e.get('markersList') or {}
+        if l.get('markerType') == 'MARKER_TYPE_HEATMAP':
+            marks = [(int(x['startMillis']) / 1000, int(x.get('durationMillis') or 0) / 1000, float(x.get('intensityScoreNormalized') or 0)) for x in l.get('markers') or [] if 'startMillis' in x]
+            for x in ((l.get('markersDecoration') or {}).get('timedMarkerDecorations') or []):
+                label = label or int(x.get('visibleTimeRangeStartMillis') or 0) / 1000
+    if len(marks) < 20:
+        return 0
+    total, step = marks[-1][0] + marks[-1][1], (marks[-1][0] - marks[0][0]) / (len(marks) - 1)
+    if not 70 < total < 1000 or step <= 0:
+        return 0
+    if label > max(15, total * .08):             # YouTube's own "Most replayed" label
+        return int(max(1, label - 2))
+    w, k = [x[2] for x in marks], max(1, round(24 / step))
+    first, last = max(18, total * .1), total * .95 - 24
+    best, at = -9, 0
+    for i in range(len(w) - k + 1):              # half a minute that stands out from what is around it; the opening always scores high, so it is left out
+        if not first <= marks[i][0] <= last:
+            continue
+        near = w[max(0, i - 12):i + k + 12]
+        here = sum(w[i:i + k]) / k
+        score = here - .65 * sum(near) / len(near)
+        if score > best + 1e-9:
+            best, at = score, marks[i][0]
+    return int(max(1, at - 2)) if at else 0
+
+
+def hooks():
+    """asks YouTube for the replay curve it draws over each video, three at a time. No key and no sign-in.
+    This is not an official door either: without it, previews play the half minute that Apple Music or Deezer give."""
+    start, limit = time.time(), float(os.environ.get('HOOK_MINUTES', '80')) * 60
+    latest()
+    d, old = load(), read('hooks.json') or {}
+    by, none, day = old.get('by', {}), old.get('none', {}), int(time.time() // 86400)
+    more, order = (read('youtube.json') or {}).get('by', {}), {}
+    al = read('albums.json') or {}
+    for rank, songs in enumerate((pool_songs(d), [s for s in library(d) if s['x']], [s for s in library(d) if not s['x']],
+                                  [dict(id=x[4], v=x[2]) for f in sorted(al) for z in al[f] or [] if z for x in z[4] if x[2] and (x[3] or 0) >= 30])):
+        for s in songs:
+            v = s['v'] or more.get(s['id'], '')
+            if re.fullmatch(r'[\w-]{11}', v or ''):
+                order.setdefault(v, rank)
+    todo = [v for v in sorted(order, key=order.get) if v not in by and day - none.get(v, -999) > 120]
+    if not todo:
+        return tell('**Most replayed parts:** every video has been asked about.')
+    lock, S = threading.Lock(), dict(n=0, hit=0, down=0, page=False, stop='', why='', dry=0)
+    agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36'
+
+    def fetch(v):
+        if S['page']:
+            q = urllib.request.Request(YTSITE + '/watch?v=' + v + '&hl=en', headers={'User-Agent': agent, 'Accept-Language': 'en', 'Cookie': 'SOCS=CAI'})
+            with urllib.request.urlopen(q, timeout=30) as r:
+                m = re.search(r'ytInitialData\s*=\s*(\{.+?\});\s*</script>', r.read().decode('utf-8', 'replace'), re.S)
+            return json.loads(m[1]) if m else {}
+        body = {'context': {'client': {'clientName': 'WEB', 'clientVersion': '2.20260708.00.00', 'hl': 'en', 'gl': 'IN'}}, 'videoId': v}
+        q = urllib.request.Request(YTSITE + '/youtubei/v1/next?prettyPrint=false', data=json.dumps(body).encode(), headers={
+            'Content-Type': 'application/json', 'User-Agent': agent, 'Origin': 'https://www.youtube.com', 'X-YouTube-Client-Name': '1', 'X-YouTube-Client-Version': '2.20260708.00.00'})
+        with urllib.request.urlopen(q, timeout=30) as r:
+            return json.loads(r.read())
+
+    def one(v):
+        if S['stop'] or time.time() - start > limit:
+            return
+        try:
+            at = hook(fetch(v))
+        except (OSError, ValueError, KeyError, TypeError) as x:
+            with lock:
+                S['down'] += 1
+                S['why'] = type(x).__name__ + ' ' + str(x)[:80]
+                if S['down'] >= 15:
+                    S['stop'] = 'YouTube stopped answering (%s)' % S['why']
+            time.sleep(QUICK * 4)
+            return
+        with lock:
+            S['down'], S['n'] = 0, S['n'] + 1
+            if at:
+                by[v], S['hit'], S['dry'] = at, S['hit'] + 1, 0
+                none.pop(v, None)
+            else:
+                none[v] = day
+                S['dry'] += 1
+                if not S['hit'] and S['dry'] >= 60:      # not one curve in sixty: try the other way in, then give up
+                    if S['page']:
+                        S['stop'] = 'YouTube sends no replay curves here'
+                    S['page'], S['dry'] = True, 0
+                    none.clear()
+            if S['n'] % 200 == 0:
+                print('%d asked, %d found' % (S['n'], S['hit']), flush=True)
+        time.sleep(QUICK * .4)
+
+    def keep():
+        with lock:
+            write('hooks.json', {'v': 1, 'at': now().isoformat(timespec='seconds'), 'by': dict(by), 'none': {} if S['stop'] and not S['hit'] else dict(none)})
+    saved = time.time()
+    with concurrent.futures.ThreadPoolExecutor(3) as ex:
+        for i in range(0, len(todo), 60):
+            if S['stop'] or time.time() - start > limit:
+                break
+            list(ex.map(one, todo[i:i + 60]))
+            if time.time() - saved > 600:
+                saved = time.time()
+                keep()
+                if os.environ.get('GITHUB_ACTIONS'):
+                    try:
+                        save('Most replayed parts found')
+                    except (SystemExit, subprocess.CalledProcessError):
+                        pass
+    keep()
+    left = sum(1 for v in todo if v not in by and v not in none)
+    tell('**Most replayed parts:** %d new, %d videos in all. %d have no curve. %d still to ask. %s' % (S['hit'], len(by), len(none), left, S['stop'] + '. Previews go on with the short clips.' if S['stop'] else ''))
+
+
 def tube():
     """asks YouTube Music for every song that has no video yet, as its own website does. No key and no sign-in.
     This is not an official door: if YouTube closes it, the songs found so far stay and the run says so."""
@@ -797,7 +930,8 @@ def tube():
     d, old = load(), read('youtube.json') or {}
     by, none = old.get('by', {}), old.get('none', {})
     mine, day = library(d), int(time.time() // 86400)
-    todo = sorted((s for s in mine if not s['v'] and s['id'] not in by and day - none.get(s['id'], -99) > 45), key=lambda s: (s['x'], -s['at'], -s['s'], -s['h']))
+    have = {s['id'] for s in mine}
+    todo = sorted((s for s in mine + [s for s in pool_songs(d) if s['id'] not in have] if not s['v'] and s['id'] not in by and day - none.get(s['id'], -99) > 45), key=lambda s: (s['x'], -s['at'], -s['s'], -s['h']))
     if not todo:
         return tell('**YouTube Music:** every song has been looked up.')
     try:
@@ -889,7 +1023,7 @@ def save(message):
     git('config', 'user.email', 'actions@users.noreply.github.com')
     # two runs can look things up at the same time: what the other one saved is kept too
     git('fetch', '-q', ok=False)
-    for f in ('apple.json', 'spotify.json', 'youtube.json'):
+    for f in ('apple.json', 'spotify.json', 'youtube.json', 'hooks.json'):
         ours, r = read(f), git('show', '@{u}:./' + f, ok=False)
         if ours and r.returncode == 0:
             try:
@@ -900,7 +1034,7 @@ def save(message):
                 if isinstance(v, dict) and isinstance(ours.get(k), dict):
                     ours[k] = {**v, **ours[k]}
             write(f, ours)
-    for f in ('new.json', 'links.json', 'apple.json', 'spotify.json', 'youtube.json', EXCEL):
+    for f in ('new.json', 'links.json', 'apple.json', 'spotify.json', 'youtube.json', 'hooks.json', EXCEL):
         if (HERE / f).exists():
             git('add', '--', f)
     if git('diff', '--cached', '--quiet', ok=False).returncode == 0:
@@ -921,7 +1055,7 @@ if __name__ == '__main__':
     todo = sys.argv[1] if len(sys.argv) > 1 else ''
     if todo == 'save':
         save(sys.argv[2] if len(sys.argv) > 2 else 'Jukebox updated')
-    elif todo in ('new', 'excel', 'links', 'apple', 'spotify', 'tube'):
-        {'new': new_songs, 'excel': excel, 'links': links, 'apple': apple, 'spotify': spotify, 'tube': tube}[todo]()
+    elif todo in ('new', 'excel', 'links', 'apple', 'spotify', 'tube', 'hooks'):
+        {'new': new_songs, 'excel': excel, 'links': links, 'apple': apple, 'spotify': spotify, 'tube': tube, 'hooks': hooks}[todo]()
     else:
         sys.exit(__doc__)
