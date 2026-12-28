@@ -6,7 +6,7 @@ Films are looked up on Wikipedia, one page for all the songs of a film.
 Other songs are looked up on MusicBrainz, then on Wikipedia.
 Only names are kept, never any lyrics. Needs nothing but Python.
 """
-import collections, datetime, difflib, html.parser, json, os, pathlib, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+import collections, csv, datetime, difflib, html.parser, io, json, os, pathlib, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 
 WIKI = os.environ.get('WIKI_API', 'https://en.wikipedia.org/w/api.php')
 MB = os.environ.get('MB_API', 'https://musicbrainz.org/ws/2/')
@@ -18,6 +18,7 @@ AGENT = 'MyJukeboxLyricists/1.0 (https://github.com/%s) python-urllib' % REPO
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = HERE / 'lyricists.json'
+SHEET = os.environ.get('SHEET_CSV', 'https://docs.google.com/spreadsheets/d/1yiwlRPB0U9rYi7m5vUfAR3pBpYLOmob0aZS2bjIv3Qw/export?format=csv&gid=506143488')
 
 
 # ---------- names and titles, spelt many ways ----------
@@ -263,6 +264,9 @@ def page_html(title):
 def film_pages(film, year, lang):
     f = film.strip()
     tries = [f + ' (soundtrack)', '%s (%s film)' % (f, year), '%s (%s %s film)' % (f, year, lang), '%s (%s film)' % (f, lang), f + ' (film)', f, '%s (%s soundtrack)' % (f, year), '%s: Original Motion Picture Soundtrack' % f]
+    g = re.sub(r' - | (?=(?:The|Part|Chapter)\b)', ': ', f, count=1)                # Dhurandhar The Revenge is Dhurandhar: The Revenge there
+    if g != f:
+        tries = [g + ' (soundtrack)', g] + tries
     tries = [t for t in dict.fromkeys(tries) if year or '( ' not in t]
     j = wiki(action='query', titles='|'.join(tries), redirects=1, prop='info') or {}
     q = j.get('query') or {}
@@ -354,6 +358,35 @@ def wiki_song(title, artist, english):
 
 
 # ---------- the library ----------
+def with_sheet(rows):
+    """the Google Sheet knows the songs added on the phone, and the ones taken out"""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(SHEET, headers={'User-Agent': AGENT}), timeout=90) as r:
+            L = [x for x in csv.DictReader(io.StringIO(r.read().decode('utf-8'))) if x.get('ID')]
+    except (OSError, ValueError, UnicodeError) as x:
+        print('The Google Sheet could not be read (%s), so only the files here are used.' % x, flush=True)
+        return rows
+    if len(L) < 5000 or 'Song' not in L[0]:
+        return rows
+    by, out = {x['ID']: x for x in L}, []
+    for r in rows:
+        x = by.pop(r[0], None)
+        if x and (x.get('State') or '') == 'Removed':
+            continue
+        if x and (x.get('Words by') or '').strip():
+            r[6] = True
+        out.append(r)
+    for i, x in by.items():
+        if (x.get('State') or '') != 'Removed':
+            y = (x.get('Year') or '').strip()
+            out.append([i, x.get('Song') or '', x.get('Singer') or '', x.get('Film or album') or '', int(y) if y.isdigit() else 0, x.get('Folder') or '', bool((x.get('Words by') or '').strip()) or i in NOWORDS, False])
+    print('The Google Sheet has %d songs, %d of them were not in the files' % (len(L), len(out) - len(rows) if len(out) > len(rows) else 0), flush=True)
+    return out
+
+
+NOWORDS = set()
+
+
 def library():
     """[id, title, singers, film, year, folder, has a lyricist, wants a second look]"""
     f = next((p for p in [HERE / 'data.json', *sorted(HERE.rglob('data.json'))] if p.exists()), None)
@@ -366,6 +399,7 @@ def library():
     def path(i):
         return (path(F[i][1]) + ' > ' if F[i][1] >= 0 else '') + F[i][0]
     no, chk, rows = set(d.get('nolyr', [])), set(d.get('check', [])), []
+    NOWORDS.update(no)
     has = lambda i: bool(i in cr and N[cr[i][2]])
     yr = lambda i: cr[i][3] if i in cr else 0
     for x in d['library']:
@@ -376,7 +410,11 @@ def library():
                 rows.append([i, x['t'], x.get('a') or '', x.get('f') or '', x.get('y') or 0, x.get('p') or '', bool(x.get('l')) or has(i) or i in no, i in chk])
     S = d.get('starter') or {'p': [], 's': []}
     for r in S['s']:
-        rows.append([r[0], r[1], r[2], r[3], r[4], S['p'][r[5]], bool(N[r[9]]), r[0] in chk])
+        rows.append([r[0], r[1], r[2], r[3], r[4], S['p'][r[5]], bool(N[r[9]]) or r[0] in no, r[0] in chk])
+    w = next((p for p in [HERE / 'whole.json', *sorted(HERE.rglob('whole.json'))] if p.exists()), None)
+    seen = {r[0] for r in rows}
+    for p, x in ((json.load(open(w, encoding='utf-8')) if w else {}).get('by') or {}).items():
+        rows += [[r[0], r[1], r[2], r[3], r[4], p, False, False] for r in x.get('s') or [] if r[0] not in seen]
     count = collections.Counter(N[r[2]] for r in cr.values() if r[2])
     for n in d.get('ten', {}):
         count[n] += 50
@@ -387,7 +425,7 @@ def library():
     for n, _ in reversed(count.most_common()):
         if n:
             KNOWN[key(n)] = n
-    return rows
+    return with_sheet(rows)
 
 
 def main():
@@ -405,9 +443,8 @@ def main():
     for r in want:
         leaf = r[5].split(' > ')[-1]
         m = re.match(r'(.+?) \((\d{4})\)$', leaf)
-        show = re.search(r'Season|Coke Studio|Unplugged|Basement|Dewarists|Ghazal|Sufi|Albums > Marathi', r[5])
-        if m and not show and re.search(r'Movie|Songs >', r[5]) and 'English' not in r[5]:
-            lang = next((b for a, b in LANG if a in r[5]), 'Hindi')
+        if m and re.match(r'(Bollywood|Telugu|Tamil|Malayalam|Kannada|Bengali|Punjabi|Marathi > Movies|Movie Albums)\b', r[5]) and not re.search(r'Season|Episode', r[5]):
+            lang = next((b for a, b in LANG if r[5].startswith(a)), 'Hindi')
             films.setdefault((m[1], m[2], lang), []).append((r[0], r[1]))
         else:
             others.append(r)
