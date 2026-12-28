@@ -1,1 +1,1 @@
-{"name": "My jukebox", "short_name": "My jukebox", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#24102e", "theme_color": "#24102e", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]}
+{"name": "My jukebox", "short_name": "My jukebox", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#101a17", "theme_color": "#101a17", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]}
