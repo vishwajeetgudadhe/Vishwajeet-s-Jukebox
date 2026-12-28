@@ -20,7 +20,7 @@ permissions:
   pages: write
 
 concurrency:
-  group: jukebox-care
+  group: jukebox-care-2
 
 jobs:
   care:
@@ -28,8 +28,8 @@ jobs:
     timeout-minutes: 340
     env:
       YOUTUBE_KEY: ${{ secrets.YOUTUBE_KEY }}
-      SPOTIFY_ID: ${{ secrets.SPOTIFY_ID }}
-      SPOTIFY_SECRET: ${{ secrets.SPOTIFY_SECRET }}
+      TUBE_MINUTES: 200
+      APPLE_MINUTES: 100
     steps:
       - uses: actions/checkout@v5
         with:
@@ -56,11 +56,12 @@ jobs:
           python3 "$J" excel
           python3 "$J" save "Links checked"
 
-      - name: Find the Spotify links
+      - name: Find the YouTube Music links
         if: always() && github.event_name != 'workflow_run'
         run: |
-          python3 "$J" spotify
-          python3 "$J" save "Spotify links found"
+          python3 -m pip install -q --break-system-packages ytmusicapi || python3 -m pip install -q ytmusicapi || true
+          python3 "$J" tube
+          python3 "$J" save "YouTube Music links found"
           python3 "$J" excel
           python3 "$J" save "Excel updated"
 
