@@ -27,7 +27,7 @@ p{margin:0}ul{list-style:none;margin:0;padding:0}
 button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:0;background:none;padding:0;text-align:inherit}
 a{color:inherit}canvas{display:block}
 :focus-visible{outline:3px solid var(--haldi);outline-offset:2px}
-#app{height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#app{height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto auto}
 main{position:relative;overflow:hidden}
 main>section{position:absolute;inset:0;overflow-y:auto;overflow-x:clip;background:var(--paper)}
 .w{max-width:1100px;margin-inline:auto;padding-inline:18px}
@@ -313,7 +313,7 @@ ol.st{margin:12px 0;padding-left:22px}ol.st li{padding-left:4px;margin-bottom:12
 .yrs{display:grid;grid-template-columns:64px 1fr;gap:4px 10px;padding:12px 0;border-bottom:1px solid var(--line,#ddd);font-size:16px}.yrs b{font-size:18px}
 /* shuffle */
 #v-shuffle .top{padding-bottom:6px}#v-shuffle .top p{min-height:1.4em}
-.bigs{max-width:none;background:var(--haldi);color:#24102e;min-height:66px;font:400 25px/1.05 Rozha,Georgia,serif;margin-top:4px}.bigs:disabled{opacity:.5}
+.bigs{max-width:none;display:grid;place-content:center;gap:3px;text-decoration:none;padding:8px 12px;background:var(--haldi);color:#24102e;min-height:66px;font:400 25px/1.05 Rozha,Georgia,serif;margin-top:4px}.bigs span{font:600 15px/1.2 Mukta,sans-serif}.bigs b{font-weight:400}.bigs:not([href]){opacity:.55}
 .shuf2{margin-top:8px}.shuf2 .btn{border-color:#8d739f;color:#fff}
 #v-shuffle .on1{padding:0 0 12px}#v-shuffle .on1 button{background:#fff;color:#24102e;border-color:#fff;gap:9px}#v-shuffle .on1 i{font-style:normal;font-size:20px;line-height:1}#v-shuffle .on1 .clr{background:none;color:#fff;border-color:transparent;text-decoration:underline;text-underline-offset:4px;padding-inline:6px}
 .mixes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;padding-bottom:22px}@media(min-width:820px){.mixes{grid-template-columns:repeat(4,1fr)}}
@@ -324,6 +324,8 @@ ol.st{margin:12px 0;padding-left:22px}ol.st li{padding-left:4px;margin-bottom:12
 .tick.upr{grid-template-columns:22px 48px minmax(0,1fr) auto}.upr em{font-style:normal;color:var(--soft);font-weight:600}
 .gsl{margin:16px 0 14px;padding:14px;background:light-dark(#e4f3ea,#143524)}.gsl b{display:block;font:400 23px/1.1 Rozha,Georgia,serif}.gsl>span{display:block;margin:4px 0 12px}
 .setup details{margin-top:6px}.setup summary{min-height:44px;display:flex;align-items:center;font-weight:600;text-decoration:underline;text-underline-offset:4px;cursor:pointer}.okl{font-weight:600}
+.dk .chips a{border-color:#8d739f;color:#fff}.asky{border:2px solid #8d739f;padding:12px 14px 14px;margin-top:10px}.asky p{margin:0 0 10px;font-size:17px}.asky .two{margin:0}#v-shuffle .asky .btn{border:2px solid #8d739f;color:#fff}#pbox{padding-top:12px}#pbox .ytb{margin:0;width:100%;height:200px;min-height:0;aspect-ratio:auto}#pbox iframe{width:100%;height:100%}.npc.one{grid-template-columns:minmax(0,1fr);margin-top:0}.npb.four{grid-template-columns:1fr 1.2fr 1fr .9fr}
+#mini{background:var(--haldi);color:#24102e;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px;padding:0 8px 0 16px;min-height:54px}#mini a{text-decoration:none;min-height:44px;display:grid;align-content:center}#mini b,#mini span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;line-height:1.25}#mini span{font-size:14px;font-weight:400}#mini button{min-width:58px;min-height:44px;text-align:center;font-weight:600}
 </style>
 </head>
 <body>
@@ -332,16 +334,17 @@ ol.st{margin:12px 0;padding-left:22px}ol.st li{padding-left:4px;margin-bottom:12
   <section id="v-listen" aria-label="Listen"></section>
   <section id="v-play" aria-label="Playing" hidden></section>
   <section id="v-explore" aria-label="Explore" hidden></section>
-  <section id="v-shuffle" aria-label="Shuffle" hidden></section>
+  <section id="v-shuffle" aria-label="Shuffle" hidden><div id="pbox" class="w" hidden></div><div id="shufb"></div></section>
   <section id="v-lyricists" aria-label="Lyricists" hidden></section>
   <section id="v-library" aria-label="Library" hidden></section>
 </main>
+<div id="mini" role="region" aria-label="Playing" hidden></div>
 <nav class="tabs" aria-label="Main"><div><a href="#listen">Listen</a><a href="#explore">Explore</a><a href="#shuffle">Shuffle</a><a href="#lyricists">Lyricists</a><a href="#library">Library</a></div></nav>
 </div>
 <div id="toast" role="status" hidden><span></span><button type="button"></button></div>
 <dialog id="dlg"><div id="sh"></div></dialog>
 <script>window.__bad="";addEventListener("error",e=>{if(e.target&&e.target.tagName==="SCRIPT")window.__bad="app.js did not load";else if(e.message&&!window.__bad)window.__bad=e.message+" ("+(e.lineno||0)+")";setTimeout(window.__say,50)},true);addEventListener("unhandledrejection",e=>{window.__bad=window.__bad||String(e.reason&&e.reason.message||e.reason)});window.__say=()=>{const v=document.getElementById("v-listen");if(v&&!v.textContent.trim()&&!location.hash.slice(1).replace("listen","")){const p=document.createElement("p");p.style.cssText="color:#fff;padding:60px 20px;font-size:18px;line-height:1.5";p.textContent=window.__bad?"The app could not start. Please send this line to Claude: "+window.__bad:"Still loading. If this stays, check your connection and open the page again.";v.replaceChildren(p)}};setTimeout(window.__say,8000)</script>
 <script>window.PACKED=1;window.NB=11449</script>
-<script src="app.js?v=d8156f9a"></script>
+<script src="app.js?v=d2066be0"></script>
 </body>
 </html>

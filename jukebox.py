@@ -5,10 +5,11 @@
   python3 jukebox.py excel    the whole library as a workbook           -> My jukebox library.xlsx
   python3 jukebox.py links    YouTube videos that are gone              -> links.json
   python3 jukebox.py apple    each song's own page on Apple Music       -> apple.json
+  python3 jukebox.py tube     each song's own page on YouTube Music     -> youtube.json
   python3 jukebox.py spotify  each song's own track on Spotify          -> spotify.json
   python3 jukebox.py save "message"   commits whatever changed
 
-Only names and links are kept. Needs nothing but Python.
+Only names and links are kept. Needs nothing but Python (tube also needs the free package ytmusicapi).
 The Google Sheet is the base: whatever is in it is counted here too, and wins.
 If a file called "My jukebox backup.json" is next to data.json, songs added on the phone are counted too.
 """
@@ -172,7 +173,7 @@ def library(d):
     for n in N:
         known.setdefault(akey(n), n)
     out, heard, fix, found = [], d.get('heard') or {}, d.get('fix') or {}, (read('spotify.json') or {})
-    track, tube = found.get('by', {}), found.get('yt', {})
+    track, tube = found.get('by', {}), {**found.get('yt', {}), **(read('youtube.json') or {}).get('by', {})}
 
     def put(i, t, a, f, y, where, m, v, sp, at=0, x=0, own=None):
         if own:
@@ -788,13 +789,107 @@ def spotify():
     tell('**Spotify:** %d new direct links, %d songs in all. %d are not on Spotify%s. %d still to look up. %s' % (found, sum(1 for s in mine if s['sp']) + found, len(none), ', %d of them found on YouTube today' % tubes if tubes else '', left, stop))
 
 
+def tube():
+    """asks YouTube Music for every song that has no video yet, as its own website does. No key and no sign-in.
+    This is not an official door: if YouTube closes it, the songs found so far stay and the run says so."""
+    start, limit = time.time(), float(os.environ.get('TUBE_MINUTES', '150')) * 60
+    latest()
+    d, old = load(), read('youtube.json') or {}
+    by, none = old.get('by', {}), old.get('none', {})
+    mine, day = library(d), int(time.time() // 86400)
+    todo = sorted((s for s in mine if not s['v'] and s['id'] not in by and day - none.get(s['id'], -99) > 45), key=lambda s: (s['x'], -s['at'], -s['s'], -s['h']))
+    if not todo:
+        return tell('**YouTube Music:** every song has been looked up.')
+    try:
+        from ytmusicapi import YTMusic
+        yt = YTMusic(language='en', location='IN')
+    except Exception as x:                       # not installed, or YouTube does not answer
+        return tell('**YouTube Music:** could not start (%s). %d songs still have no link.' % (type(x).__name__, len(todo)))
+    found = asked = down = 0
+    why, saved = '', time.time()
+
+    def keep():
+        write('youtube.json', {'v': 1, 'at': now().isoformat(timespec='seconds'), 'by': by, 'none': none})
+
+    def look(q, kind):
+        nonlocal asked, down, why
+        for k in range(3):
+            asked += 1
+            try:
+                got = yt.search(q[:120], filter=kind, limit=8) or []
+                down = 0
+                time.sleep(QUICK * .35)
+                return [x for x in got if re.fullmatch(r'[\w-]{11}', x.get('videoId') or '')]
+            except Exception as x:               # the package raises many kinds
+                down += 1
+                why = type(x).__name__ + ' ' + str(x)[:120]
+                if down >= 9:
+                    return None
+                time.sleep(QUICK * 12 * (k + 1))
+        return []
+
+    def pick(s, film, items):
+        t = short(re.sub(r'\s+-\s+.*$', '', s['t']))
+        who, f = [k for k in (akey(n) for n in names(s['a']) + s['mu']) if len(k) > 2], akey(film)
+        best, top = '', 0
+        for r in items[:12]:
+            title, album = r.get('title') or '', (r.get('album') or {}).get('name') or ''
+            singers = ', '.join(a.get('name') or '' for a in r.get('artists') or [])
+            z = max(twin(t, re.sub(r'\s+-\s+.*$', '', re.sub(r'\s*[-(\[]*\s*from ["\u201c\'].*$', '', title, flags=re.I))), *(min(1.5, twin(t, x)) for x in re.split(r'\s*[|\u2013:-]\s+', title)))
+            if not z:
+                continue
+            w, al = any(k in akey(singers + ' ' + title) for k in who), len(f) > 3 and f in akey(title + ' ' + album) or bool(f) and akey(bare(album)) == f
+            if not (w or al) or z < 2 and not w:
+                continue
+            v = 3 * w + 2 * al + z - (2.5 if SPAWN.search(title + ' ' + album) and not SPAWN.search(s['t']) else 0)
+            if v > top:
+                best, top = r['videoId'], v
+        return best, top
+
+    for s in todo:
+        if time.time() - start > limit:
+            break
+        t, best, top = short(re.sub(r'\s+-\s+.*$', '', s['t'])), '', 0
+        film = bare(s['f']) or re.sub(r'\s*\(\d{4}\)$', '', s['p'].split(' > ')[-1] if re.search(r'\(\d{4}\)$', s['p']) else '')
+        for q, kind in dict.fromkeys([(t + ' ' + lead(s['a']), 'songs'), (t + ' ' + (film or lead(s['a'])), 'songs' if film else 'videos'), (t + ' ' + lead(s['a']), 'videos')]):
+            items = look(q.strip(), kind)
+            if items is None:
+                break
+            v, z = pick(s, film, items)
+            if z > top:
+                best, top = v, z
+            if top >= 5:
+                break
+        if down >= 9:
+            break
+        if best:
+            by[s['id']] = best
+            none.pop(s['id'], None)
+            found += 1
+        elif not down:                           # a question that failed is asked again next time
+            none[s['id']] = day
+        if (found + len(none)) % 100 == 0:
+            print('%d questions, %d found' % (asked, found), flush=True)
+        if time.time() - saved > 900:
+            saved = time.time()
+            keep()
+            if os.environ.get('GITHUB_ACTIONS'):
+                try:
+                    save('YouTube Music links found')
+                except (SystemExit, subprocess.CalledProcessError):
+                    pass
+    keep()
+    left = sum(1 for s in todo if s['id'] not in by and s['id'] not in none)
+    tell('**YouTube Music:** %d new links, %d of %d songs have one now. %d were not there. %d still to look up%s' % (found, sum(1 for s in mine if s['v']) + found, len(mine), len(none), left, '. YouTube stopped answering (%s), the next run goes on from here.' % why if down >= 9 else '.'))
+
+
 def save(message):
     git = lambda *a, ok=True: subprocess.run(['git', *a], cwd=HERE, check=ok, capture_output=True, text=True)
     git('config', 'user.name', 'My jukebox')
     git('config', 'user.email', 'actions@users.noreply.github.com')
     # two runs can look things up at the same time: what the other one saved is kept too
     git('fetch', '-q', ok=False)
-    for f in ('apple.json', 'spotify.json'):
+    for f in ('apple.json', 'spotify.json', 'youtube.json'):
         ours, r = read(f), git('show', '@{u}:./' + f, ok=False)
         if ours and r.returncode == 0:
             try:
@@ -805,7 +900,7 @@ def save(message):
                 if isinstance(v, dict) and isinstance(ours.get(k), dict):
                     ours[k] = {**v, **ours[k]}
             write(f, ours)
-    for f in ('new.json', 'links.json', 'apple.json', 'spotify.json', EXCEL):
+    for f in ('new.json', 'links.json', 'apple.json', 'spotify.json', 'youtube.json', EXCEL):
         if (HERE / f).exists():
             git('add', '--', f)
     if git('diff', '--cached', '--quiet', ok=False).returncode == 0:
@@ -826,7 +921,7 @@ if __name__ == '__main__':
     todo = sys.argv[1] if len(sys.argv) > 1 else ''
     if todo == 'save':
         save(sys.argv[2] if len(sys.argv) > 2 else 'Jukebox updated')
-    elif todo in ('new', 'excel', 'links', 'apple', 'spotify'):
-        {'new': new_songs, 'excel': excel, 'links': links, 'apple': apple, 'spotify': spotify}[todo]()
+    elif todo in ('new', 'excel', 'links', 'apple', 'spotify', 'tube'):
+        {'new': new_songs, 'excel': excel, 'links': links, 'apple': apple, 'spotify': spotify, 'tube': tube}[todo]()
     else:
         sys.exit(__doc__)
