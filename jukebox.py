@@ -2,6 +2,8 @@
 """Looks after My jukebox, inside its GitHub repository.
 
   python3 jukebox.py new      newest songs from the living favourites   -> new.json, then whole
+  python3 jukebox.py facts    who made and acted in each film, and missing years -> facts.json
+  python3 jukebox.py faces    a photo for everybody in People             -> faces.json
   python3 jukebox.py hooks    the part of each song people replay most  -> hooks.json
   python3 jukebox.py whole    the rest of each album he has a song from -> whole.json
   python3 jukebox.py excel    the whole library as a workbook           -> My jukebox library.xlsx
@@ -178,6 +180,34 @@ def tidy(p, d):
     return re.sub(r'^Marathi > Movies > \d{4}s Decade > ', 'Marathi > Movies > ', p)
 
 
+ROOTS = re.compile(r'^(Bollywood|Tamil|Telugu|Malayalam|Kannada|Bengali|Marathi|Punjabi) > ')
+
+
+def film_key(p):
+    """a film the way the lists call it: Rockstar (2011), or Tamil|Roja (1992)"""
+    m, leaf = ROOTS.match(p or ''), (p or '').split(' > ')[-1]
+    if not m or not re.search(r'\(\d{4}\)$', leaf) or p.startswith('Marathi > Albums') or re.search(r'Season|Episode', p):
+        return ''
+    return leaf if m[1] == 'Bollywood' else m[1] + '|' + leaf
+
+
+def film_facts(d):
+    """film -> (directors, actors), from the files and from what was looked up"""
+    D, out = d.get('dir') or {}, {}
+    n, an = D.get('n') or [], D.get('an') or []
+    for k, l in (D.get('c') or {}).items():
+        out[k] = [[], [an[i] for i in l]]
+    F = D.get('f') or {}
+
+    def look(k):
+        x = out.get(k) or [[], []]
+        dr = [n[i] for i in F.get(k.split('|')[-1]) or []]
+        q = FOUND.get(k) or {}
+        return dr or q.get('d') or [], x[1] or q.get('a') or []
+    FOUND = (read('facts.json') or {}).get('films') or {}
+    return look
+
+
 def library(d):
     N, F = d['credits']['n'], d['folders']
     cred = {r[0]: r for r in d['credits']['s']}
@@ -211,6 +241,10 @@ def library(d):
     for n in N:
         known.setdefault(akey(n), n)
     out, heard, fix, found = [], d.get('heard') or {}, d.get('fix') or {}, (read('spotify.json') or {})
+    fj, lyr = read('facts.json') or {}, read('lyricists.json') or {}
+    films, more = fj.get('films') or {}, {i: dict(x) for i, x in (d.get('facts') or {}).items()}
+    for i, x in (fj.get('by') or {}).items():
+        more[i] = {**more.get(i, {}), **{k: z for k, z in x.items() if z}}
     track, tube = found.get('by', {}), {**found.get('yt', {}), **(read('youtube.json') or {}).get('by', {})}
 
     def put(i, t, a, f, y, where, m, v, sp, at=0, x=0, own=None):
@@ -223,13 +257,16 @@ def library(d):
             ly, mu, cy = '', [], 0
         if (not ly or i in check) and i in auto:
             ly = known.get(akey(auto[i][0]), auto[i][0])
-        ly = words.get(i) or ly
+        ly = words.get(i) or ly or (more.get(i) or {}).get('l') or ''
         st = notes.get(i) or {}
         v = dead.get(v, v) if v else ''
         h = heard.get(i) or [0]
         sp = sp or (h[1] if len(h) > 1 else '') or (fix.get(i) or [''])[0] or (track.get(i) or [''])[0]
         v = v or tube.get(i, '')
-        y = y or (track.get(i) or ['', 0])[1]
+        y = y or (track.get(i) or ['', 0])[1] or (more.get(i) or {}).get('y') or lyr.get('yr', {}).get(i) or 0
+        mu = mu or lyr.get('mu', {}).get(i) or [x.strip() for x in str((more.get(i) or {}).get('u') or '').split(',') if x.strip()]
+        if not mu and film_key(moves.get(i) or where) in films and len(films[film_key(moves.get(i) or where)].get('m') or []) == 1:
+            mu = films[film_key(moves.get(i) or where)]['m']
         m = m if m is not None and m >= 0 else (fix.get(i) or ['', -1])[1]
         out.append(dict(h=h[0], id=i, t=t, a=a or '', f=f or '', y=y or cy or 0, ly=ly or ('Instrumental' if i in nol else ''), mu=mu, p=moves.get(i) or where, m=m, v=v, sp=sp or '', at=at, x=x, s=st.get('s') or 0, n=st.get('n') or ''))
     for x in d['library']:
@@ -246,7 +283,7 @@ def library(d):
             if r[0] not in ids and r[0] not in skips:
                 put(r[0], r[1], r[2], r[3], r[4], p, -1, '', '', 0, 1, ('', [], r[4]))
     for i, p in picks.items():
-        own = (p['l'], [], p.get('y') or 0) if p.get('l') else pool.get(i)
+        own = (p['l'], names(p['u']) if p.get('u') else [], p.get('y') or 0) if p.get('l') else pool.get(i)
         put(i, str(p.get('t') or ''), p.get('a'), p.get('f'), p.get('y'), p.get('p') or 'Artists > Singles', p.get('m', -1), p.get('v'), p.get('s') or spot.get(i), p.get('at') or 0, 0, own)
     return with_sheet([s for s in out if s['id'] not in gone], d)
 
@@ -539,11 +576,14 @@ def excel():
                 + ''.join('<col min="%d" max="%d" width="%d" customWidth="1"/>' % (i + 1, i + 1, w) for i, w in enumerate(wide)) + '</cols><sheetData><row>' + ''.join(cell(h, 1) for h in head) + '</row>'
                 + ''.join('<row>' + ''.join(cell(c) for c in r) + '</row>' for r in rows) + '</sheetData><autoFilter ref="A1:%s"/></worksheet>' % end)
 
+    made = film_facts(d)
+
     def line(s):
+        dr, ac = made(film_key(s['p'])) if film_key(s['p']) else ([], [])
         at = datetime.datetime.fromtimestamp(s['at'] / 1000, IST).date() if s['at'] else ''
         return [short(s['t']), s['a'], s['f'], s['y'] or '', s['ly'], ', '.join(s['mu']), s['p'], MOODS[s['m']] if isinstance(s['m'], int) and 0 <= s['m'] < 16 else '', s.get('g', ''), s.get('l', ''), s['s'] or '', s['n'], at, s['h'] or '',
-                ('https://open.spotify.com/track/' + s['sp'],) if s['sp'] else '', ('https://www.youtube.com/watch?v=' + s['v'],) if s['v'] else '']
-    H, W = ['Song', 'Singer', 'Album or film', 'Year', 'Words by', 'Music by', 'Folder', 'Mood', 'Genre', 'Language', 'Stars', 'Note', 'Added on', 'Spotify plays', 'Spotify', 'YouTube'], [34, 34, 28, 8, 22, 26, 48, 16, 24, 16, 8, 28, 13, 13, 10, 10]
+                ('https://open.spotify.com/track/' + s['sp'],) if s['sp'] else '', ('https://www.youtube.com/watch?v=' + s['v'],) if s['v'] else '', ', '.join(dr), ', '.join(ac[:5])]
+    H, W = ['Song', 'Singer', 'Album or film', 'Year', 'Words by', 'Music by', 'Folder', 'Mood', 'Genre', 'Language', 'Stars', 'Note', 'Added on', 'Spotify plays', 'Spotify', 'YouTube', 'Directed by', 'Actors'], [34, 34, 28, 8, 22, 26, 48, 16, 24, 16, 8, 28, 13, 13, 10, 10, 24, 44]
     order = sorted(mine, key=lambda s: (s['p'], fold(s['t']), s['id']))
     ly = collections.Counter(s['ly'] for s in mine if s['ly'] and s['ly'] not in ('Traditional', 'Instrumental'))
     tabs = [('Library', sheet(H, W, [line(s) for s in order])), ('Added by you', sheet(H, W, [line(s) for s in sorted((s for s in mine if s['at']), key=lambda s: (-s['at'], s['id']))])),
@@ -1147,6 +1187,275 @@ def tube():
     tell('**YouTube Music:** %d new links, %d of %d songs have one now. %d were not there. %d still to look up%s' % (found, sum(1 for s in mine if s['v']) + found, len(mine), len(none), left, '. YouTube stopped answering (%s), the next run goes on from here.' % why if down >= 9 else '.'))
 
 
+# ---------- 7. who made each film, who is in it, and the year of a song that has none ----------
+FACT_MINUTES = float(os.environ.get('FACT_MINUTES', '8'))
+FACE_MINUTES = float(os.environ.get('FACE_MINUTES', '15'))
+WIKI = os.environ.get('WIKI_API', 'https://en.wikipedia.org/w/api.php')
+WDATA = os.environ.get('WDATA_API', 'https://www.wikidata.org/w/api.php')
+LANGS = {'Bollywood': 'Hindi'}
+GATHER = re.compile(r'\b(best|hits?|greatest|collection|classics?|golden|legends?|essential|gems|jukebox|evergreen|forever|memories|vol\.?|volume|songs of|remaster\w*|anniversary|tribute|playlist|top \d+)\b', re.I)
+
+
+def wiki_ask(**q):
+    q.update(format='json', formatversion=2)
+    return ask(WIKI, q, wait=5)
+
+
+def box_facts(page):
+    """directed by, starring and music by, from the box on a film's page"""
+    import lyricists as ly
+    p = ly.Page()
+    p.feed(page)
+    for t in p.tables:
+        if 'infobox' not in t['cls']:
+            continue
+        o = {}
+        for r in ly.grid(t):
+            if len(r) < 2:
+                continue
+            h, c = r[0][1].replace('\n', ' ').strip().lower(), r[1][1]
+            k = 'd' if h.startswith('directed by') else 'a' if re.match('starring|cast', h) else 'm' if h.startswith('music by') else ''
+            if not k or k in o:
+                continue
+            l = [re.sub(r'\s+', ' ', re.sub(r'\[[^\]]*\]|\([^)]*\)', ' ', x)).strip() for x in re.split(r'\n|,|;', c)]
+            o[k] = [x for x in l if 1 < len(x) < 45 and not re.search(r':$|^(score|songs?|background|and|see below)\b', x, re.I)][:{'d': 3, 'a': 6, 'm': 4}[k]]
+        if o.get('d') or o.get('a'):
+            return o
+    return None
+
+
+def one_film(k):
+    m = re.match(r'^(?:(\w+)\|)?(.*?) \((\d{4})\)$', k)
+    if not m:
+        return None
+    lang, f, y = LANGS.get(m[1] or 'Bollywood', m[1]), m[2], int(m[3])
+    tries = ['%s (%d film)' % (f, y), '%s (%s film)' % (f, lang), f + ' (film)', f]
+    q = (wiki_ask(action='query', titles='|'.join(tries), redirects=1) or {}).get('query') or {}
+    there = {p['title'] for p in q.get('pages', []) if not p.get('missing') and not p.get('invalid')}
+    move = {x['from']: x['to'] for x in q.get('normalized', []) + q.get('redirects', [])}
+    for t in tries:
+        for _ in range(3):
+            t = move.get(t, t)
+        if t not in there:
+            continue
+        there.discard(t)
+        h = ((wiki_ask(action='parse', page=t, prop='text', redirects=1) or {}).get('parse') or {}).get('text') or ''
+        h = h if isinstance(h, str) else h.get('*', '')
+        o = box_facts(h)
+        if o and re.search(r'\b(%d|%d|%d)\b' % (y - 1, y, y + 1), h[:60000]):
+            return o
+    return None
+
+
+def facts():
+    d, old = load(), read('facts.json') or {}
+    mine, made = library(d), film_facts(d)
+    films, by, tried = dict(old.get('films') or {}), dict(old.get('by') or {}), dict(old.get('tried') or {})
+    stop, day = time.time() + 60 * FACT_MINUTES, now().date()
+    fresh = lambda i: i in tried and (day - datetime.date.fromisoformat(tried[i])).days < 40
+    want = collections.Counter()
+    for s in mine:
+        k = film_key(s['p'])
+        if k and k not in films and not fresh(k):
+            dr, ac = made(k)
+            if not dr or not ac:
+                want[k] += 1
+    n0, down = len(films), 0
+    for k, _ in want.most_common():
+        if time.time() > stop or down > 4:
+            break
+        try:
+            o = one_film(k)
+            down = 0
+        except Gone as x:
+            down += 1
+            print('  %s: %s' % (k, x), flush=True)
+            continue
+        if o:
+            films[k] = o
+        else:
+            tried[k] = day.isoformat()
+        time.sleep(QUICK * .4)
+    # years: the store's own page of the song, when that page is not a collection made later
+    seen = collections.defaultdict(list)
+    for s in mine:
+        if s['y']:
+            seen[akey(lead(s['a']))].append(s['y'])
+    ap = (read('apple.json') or {}).get('by') or {}
+    todo = [s for s in mine if not s['y'] and not fresh(s['id']) and re.match(r'^\d+\.\d+$', str(ap.get(s['id']) or ''))]
+    ny = 0
+    for a in range(0, len(todo), 150):
+        if time.time() > stop or down > 4:
+            break
+        part = todo[a:a + 150]
+        try:
+            r = ask('https://itunes.apple.com/lookup', {'id': ','.join(str(ap[s['id']]).split('.')[1] for s in part), 'country': 'IN'}, wait=30) or {}
+        except Gone as x:
+            down += 1
+            print('  years: %s' % x, flush=True)
+            continue
+        got = {str(x.get('trackId')): x for x in r.get('results') or []}
+        for s in part:
+            x = got.get(str(ap[s['id']]).split('.')[1]) or {}
+            y, L = int(str(x.get('releaseDate') or '0')[:4] or 0), seen.get(akey(lead(s['a'])))
+            if y > 1920 and not GATHER.search(x.get('collectionName') or '') and (y <= max(L) + 3 if L else y >= 2000):
+                by[s['id']] = {**by.get(s['id'], {}), 'y': y}
+                ny += 1
+            else:
+                tried[s['id']] = day.isoformat()
+        time.sleep(QUICK * 3.2)
+    write('facts.json', {'v': 1, 'at': now().isoformat(timespec='seconds'), 'films': films, 'by': by, 'tried': tried})
+    tell('**Song details:** %d films looked up, %d found. %d years found.' % (len(want), len(films) - n0, ny))
+
+
+# ---------- 8. a photo for everybody ----------
+RIGHT = {'d': re.compile(r'director|film ?maker|film producer|screenwriter|auteur|cinematographer|actor|playwright', re.I), 'a': re.compile(r'actor|actress|film|performer|dancer|comedian|model|theat|television|personality|politician', re.I)}
+MUSIC = re.compile(r'poet|lyric|song|sing|vocal|music|compos|writer|rapper|band|saint|mystic|playwright|author|novelist|screenwriter|guitar|pianist|violin|cell|sitar|sarod|flaut|flut|drum|percussion|trumpet|saxoph|bassist|duo|trio|quartet|ensemble|orchestra|qawwal|griot|kora|oud|player|DJ|group', re.I)
+WRONG = re.compile(r'album|\b(19|20)\d\d (film|song|novel)|song by|disambiguation|topics referred|given name|surname|genre|instrument\b', re.I)
+BACK = {'s': ['singer', 'musician'], 'b': ['band', 'musical group'], 'c': ['composer', 'musician'], 'l': ['lyricist', 'poet'], 'd': ['director', 'film director'], 'a': ['actor', 'actress', 'Indian actor']}
+WORD = {'s': 'singer', 'b': 'band', 'c': 'music composer', 'l': 'lyricist poet', 'd': 'film director', 'a': 'film actor'}
+
+
+def fits_role(role, text):
+    return bool(RIGHT.get(role, MUSIC).search(text or '')) and not WRONG.search(text or '')
+
+
+def page_face(p, role):
+    u = ((p or {}).get('thumbnail') or {}).get('source') or ''
+    return [u, 'https://en.wikipedia.org/wiki/' + urllib.parse.quote(p['title'].replace(' ', '_')), 'Wikipedia'] if u.startswith('https://upload.wikimedia.org/') and fits_role(role, p.get('description')) else None
+
+
+def everybody(d):
+    """[(role, name)] for whoever stands in People, those with most songs first"""
+    mine, made, same = library(d), film_facts(d), d.get('same') or {}
+    band = {akey(x) for x in d.get('band') or []}
+    poets = {akey(x[0]) for x in d.get('poetlines') or []}
+    C, nm = collections.Counter(), {}
+
+    def see(r, n):
+        n = n.strip()
+        if r != 'a':
+            n = same.get(akey(n), n)
+        k = (r, n if r == 'a' else akey(n))
+        if k[1] and not re.match(r'(traditional|unknown|various|instrumental|chorus)\b', n, re.I):
+            C[k] += 1
+            nm.setdefault(k, n)
+    for s in mine:
+        for n in s['ly'].split(', ') if s['ly'] else []:
+            see('l', n)
+        for n in s['mu']:
+            see('c', n)
+        for n in s['a'].split(','):
+            see('b' if akey(n) in band else 's', n)
+        k = film_key(s['p'])
+        if k:
+            dr, ac = made(k)
+            for n in dr:
+                see('d', n)
+            for n in ac:
+                see('a', n)
+    return [(r, nm[(r, k)], k) for (r, k), c in C.most_common() if c >= 8 or r == 'b' or k in poets]
+
+
+def faces():
+    d, old = load(), read('faces.json') or {}
+    by, none = dict(old.get('by') or {}), dict(old.get('none') or {})
+    stop, day, W = time.time() + 60 * FACE_MINUTES, now().date(), d.get('wiki') or {}
+    key = lambda r, k: (r + ':' if r in 'da' else '') + k
+    fresh = lambda i: i in none and (day - datetime.date.fromisoformat(none[i])).days < 25
+    L, had = [], set()
+    for r, n, k in everybody(d):
+        q = key(r, k)
+        if q not in by and q not in had and not fresh(q):
+            had.add(q)
+            L.append((r, n, q))
+    print('%d people without a photo yet' % len(L), flush=True)
+    n0, down, left = len(by), 0, []
+
+    def titles(r, n):
+        t = (W.get('a') or {}).get(n) if r == 'a' else (W.get('r') or {}).get('d:' + n if r == 'd' else n) or (None if r == 'd' else (W.get('w') or {}).get(n))
+        return t or list(dict.fromkeys([n, re.sub(r'\s+', ' ', re.sub(r'\.(?=\S)', '. ', n))] + ['%s (%s)' % (n, x) for x in BACK[r][:1 if re.search('[ .-]', n) else 3]]))
+    # many names in one question
+    part, size, parts = [], 0, []
+    for r, n, q in L:
+        t = titles(r, n)
+        if size + len(t) > 45:
+            parts.append(part)
+            part, size = [], 0
+        part.append((r, n, q, t))
+        size += len(t)
+    for part in parts + [part]:
+        if not part:
+            continue
+        if time.time() > stop or down > 4:
+            break
+        try:
+            Q = (wiki_ask(action='query', titles='|'.join(t for x in part for t in x[3]), redirects=1, prop='pageimages|description', piprop='thumbnail', pithumbsize=500, pilimit=50) or {}).get('query') or {}
+            down = 0
+        except Gone as x:
+            down += 1
+            print('  photos: %s' % x, flush=True)
+            continue
+        move, pg = {x['from']: x['to'] for x in Q.get('normalized', []) + Q.get('redirects', [])}, {p['title']: p for p in Q.get('pages', [])}
+        for r, n, q, T in part:
+            for t in T:
+                for _ in range(4):
+                    t = move.get(t, t)
+                h = page_face(pg.get(t), r)
+                if h:
+                    by[q] = h
+                    break
+            else:
+                left.append((r, n, q))
+        time.sleep(QUICK * .5)
+    write('faces.json', {'v': 1, 'at': now().isoformat(timespec='seconds'), 'by': by, 'none': none})
+
+    def deezer(r, n):
+        for x in (ask('https://api.deezer.com/search/artist', {'q': n, 'limit': 8}) or {}).get('data') or []:
+            u = x.get('picture_big') or ''
+            if akey(x.get('name') or '') == akey(n) and u and '/artist//' not in u:
+                return [u, x.get('link') or 'https://www.deezer.com', 'Deezer']
+
+    def search(r, n):
+        Q = (wiki_ask(action='query', generator='search', gsrsearch=n + ' ' + WORD[r], gsrlimit=6, prop='pageimages|description', piprop='thumbnail', pithumbsize=500) or {}).get('query') or {}
+        for p in sorted(Q.get('pages') or [], key=lambda p: p.get('index', 9)):
+            if akey(re.sub(r'\s*\(.*', '', p['title'])) == akey(n):
+                h = page_face(p, r)
+                if h:
+                    return h
+
+    def wikidata(r, n):
+        l = [x['id'] for x in (ask(WDATA, dict(action='wbsearchentities', format='json', language='en', type='item', limit=6, search=n)) or {}).get('search') or [] if akey(re.sub(r'\s*\(.*', '', x.get('label') or '')) == akey(n) and fits_role(r, x.get('description'))]
+        E = (ask(WDATA, dict(action='wbgetentities', format='json', props='claims', ids='|'.join(l))) or {}).get('entities') or {} if l else {}
+        for i in l:
+            try:
+                f = E[i]['claims']['P18'][0]['mainsnak']['datavalue']['value']
+            except (KeyError, IndexError, TypeError):
+                continue
+            return ['https://commons.wikimedia.org/wiki/Special:FilePath/%s?width=500' % urllib.parse.quote(f), 'https://www.wikidata.org/wiki/' + i, 'Wikidata']
+    down = 0
+    for r, n, q in left:
+        if time.time() > stop or down > 6:
+            break
+        h, sure = None, True
+        for ask1 in (() if r in 'da' else (deezer,)) + (search, wikidata):
+            try:
+                h = ask1(r, n)
+                down = 0
+            except Gone:
+                down += 1
+                sure = False
+            if h:
+                break
+        if h:
+            by[q] = h
+        elif sure:
+            none[q] = day.isoformat()
+        time.sleep(QUICK * .25)
+    write('faces.json', {'v': 1, 'at': now().isoformat(timespec='seconds'), 'by': by, 'none': none})
+    tell('**Photos:** %d new, %d people have one. %d have none anywhere, and show a cover from their songs.' % (len(by) - n0, len(by), len(none)))
+
+
 def save(message):
     git = lambda *a, ok=True: subprocess.run(['git', *a], cwd=HERE, check=ok, capture_output=True, text=True)
     git('config', 'user.name', 'My jukebox')
@@ -1164,7 +1473,7 @@ def save(message):
                 if isinstance(v, dict) and isinstance(ours.get(k), dict):
                     ours[k] = {**v, **ours[k]}
             write(f, ours)
-    for f in ('new.json', 'whole.json', 'links.json', 'apple.json', 'spotify.json', 'youtube.json', EXCEL):
+    for f in ('new.json', 'whole.json', 'links.json', 'apple.json', 'spotify.json', 'youtube.json', 'hooks.json', 'facts.json', 'faces.json', EXCEL):
         if (HERE / f).exists():
             git('add', '--', f)
     if git('diff', '--cached', '--quiet', ok=False).returncode == 0:
@@ -1186,11 +1495,17 @@ if __name__ == '__main__':
     if todo == 'save':
         save(sys.argv[2] if len(sys.argv) > 2 else 'Jukebox updated')
     elif todo == 'new':
-        try:
-            new_songs()
-        finally:
-            whole()
-    elif todo in ('whole', 'excel', 'links', 'apple', 'spotify', 'tube', 'hooks'):
-        {'whole': whole, 'hooks': hooks, 'excel': excel, 'links': links, 'apple': apple, 'spotify': spotify, 'tube': tube}[todo]()
+        # each part on its own: one that stumbles does not stop the others
+        bad = None
+        for part in (new_songs, whole, facts, faces):
+            try:
+                part()
+            except Exception as x:
+                bad = bad or x
+                print('%s: %s' % (part.__name__, x), flush=True)
+        if bad:
+            raise bad
+    elif todo in ('whole', 'excel', 'links', 'apple', 'spotify', 'tube', 'hooks', 'facts', 'faces'):
+        {'facts': facts, 'faces': faces, 'whole': whole, 'hooks': hooks, 'excel': excel, 'links': links, 'apple': apple, 'spotify': spotify, 'tube': tube}[todo]()
     else:
         sys.exit(__doc__)

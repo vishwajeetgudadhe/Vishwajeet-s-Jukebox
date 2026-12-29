@@ -142,24 +142,25 @@ const NONE={al:-1,ly:'',mu:[],y:0};
 let NOLY=new Set(), WORDS=new Map(), TEN=[], TENB={};
 /* AUTO: found by the workflow or by a lookup; CHK: filled from memory, so a found name replaces it */
 const AUTO=new Map();let CHK=new Set();
-function cr(s){const w=WORDS.get(s.id),c1=cr0(s),a=AUTO.size&&(!c1.ly||CHK.has(s.id))&&AUTO.get(s.id),c=a?{...c1,ly:a}:c1;return w?{...c,ly:w,trad:0}:c.ly==='Traditional'?{...c,ly:'',trad:1}:c}
+function cr(s){return more1(s,cr1(s))}
+function cr1(s){const w=WORDS.get(s.id),c1=cr0(s),a=AUTO.size&&(!c1.ly||CHK.has(s.id))&&AUTO.get(s.id),c=a?{...c1,ly:a}:!c1.ly&&LY1.has(s.id)?{...c1,ly:LY1.get(s.id)}:c1;return w?{...c,ly:w,trad:0}:c.ly==='Traditional'?{...c,ly:'',trad:1}:c}
 function cr0(s){if(s.c)return s.c;const r=CRED.get(s.id);if(!r)return s.y?{...NONE,y:s.y}:NONE;return {al:r[1],ly:N[r[2]]||'',mu:r.slice(4).map(i=>N[i]).filter(Boolean),y:s.y||r[3]||0}}
 /* ST: well-known songs that came with the app from languages the library hardly had; any of them can be taken out */
 const ST=new Set();let NX=0, gl=[];
 /* GONE: songs that were deleted; each can be put back */
-let GONE=new Set();
+let GONE=new Set(), UNP=new Set();
 const kept=id=>SROW[id]&&!TOSEND.has(id)?SROW[id].st!=='Removed':!GONE.has(id)&&(picks.has(id)||LG.has(id)&&!(ST.has(id)&&skips.has(id)));
 const vid=s=>s.v||s.w||'';
 /* which kind of music a song is */
 const GBY={1:'pakrock',2:'indie',3:'marfilm',4:'ghazal',5:'spoken',6:'qawwali',7:'pop',8:'hnow',9:'khayal',10:'fusion',11:'punjab',12:'bhajan'};
 const era4=y=>y&&y<1970?'hgold':y&&y<1990?'h70':y&&y<2005?'h90':'hnow';
-const gOf=s=>{const b=LG.get(s.id);if(b!==undefined)return b;const o=by.get(s.id);if(o?.gi>=0)return o.gi;return GID.get(s.g===0?era4(s.y||cr(s).y):GBY[s.g])??-1};
+const gOf=s=>{const b=LG.get(s.id);if(b>=0)return b;const o=by.get(s.id);if(o?.gi>=0)return o.gi;return GID.get(s.g===0?era4(s.y||cr1(s).y):GBY[s.g])??shelfGen(s)};
 const poet=n=>PK.get(akey(n));
 /* a song can have two lyricists */
 const pens=l=>l?names(l):[];
 /* directors who share a name with a singer keep a page of their own */
 const APART=new Set(['Hariharan','Kamal','Vijay','Ranjith','Krishna','Ashok Kumar','Amit Kumar','Rajesh Krishnan','Hari','Ameer','Sajid Khan','Sukumar'].map(akey));
-const whoHref=(n,r)=>'#people/'+(r==='d'&&APART.has(akey(n))?'d/':'p/')+encodeURIComponent(canon(n));
+const whoHref=(n,r)=>r==='a'&&!actBoth(n)?'#people/a/'+encodeURIComponent(n):'#people/'+(r==='d'&&APART.has(akey(n))?'d/':'p/')+encodeURIComponent(canon(n));
 const nameLink=(n,r)=>E('a',{href:whoHref(n,typeof r==='string'?r:''),text:n,onclick:()=>dlg.open&&dlg.close()});
 const joined=(a,f)=>a.flatMap((x,i)=>i?[i===a.length-1?' and ':', ',f(x)]:[f(x)]);
 const albHref=s=>{const c=cr(s);if(c.al>=0)return '#explore/album/h'+c.al;const w=WOF.get(s.id);if(w!=null)return '#explore/album/w'+w;return s.f||s.fo>=0&&fold[s.fo]&&albumFold(fpath(s.fo))?'#explore/album/x'+s.id:''};
@@ -201,24 +202,25 @@ const slot=c=>{let m=month(),k=m,n=1;while(Object.keys(srv[c]?.[k]?.items||{}).l
 function rebuild(){
   const m=JSON.parse(JSON.stringify(srv));
   for(const o of ops){const c=m[o.c]??={},d=c[o.d]??={};if(o.f)Object.assign(d[o.f]??={},o.p);else Object.assign(d,o.p)}
-  picks=new Map();skips=new Set();moves=new Map();notes=new Map();later=new Map();GONE=new Set();for(const [id,v] of Object.entries(m.gone?.all?.items||{}))if(v)GONE.add(id);
-  for(const d of Object.keys(m.picks||{}).sort())for(const [id,v] of Object.entries(m.picks[d].items||{}))v&&typeof v==='object'?picks.set(id,v):picks.delete(id);
+  picks=new Map();skips=new Set();moves=new Map();notes=new Map();later=new Map();GONE=new Set();UNP=new Set();for(const [id,v] of Object.entries(m.gone?.all?.items||{}))if(v)GONE.add(id);
+  for(const d of Object.keys(m.picks||{}).sort())for(const [id,v] of Object.entries(m.picks[d].items||{}))v&&typeof v==='object'?(picks.set(id,v),UNP.delete(id)):(picks.delete(id),UNP.add(id));
   for(const d of Object.keys(m.skips||{}).sort())for(const [id,v] of Object.entries(m.skips[d].items||{}))v?skips.add(id):skips.delete(id);
   for(const [id,v] of Object.entries(m.moves?.all?.items||{}))if(v)moves.set(id,refile(String(v)));
   for(const [id,v] of Object.entries(m.notes?.all?.items||{}))if(v&&typeof v==='object')notes.set(id,{s:Math.min(5,Math.max(0,+v.s||0)),n:String(v.n||'')});
   for(const [id,v] of Object.entries(m.later?.all?.items||{}))if(v&&typeof v==='object'){later.set(id,{n:+v.n||1,due:+v.due||0});if(v.r&&!by.has(id))reg(fromRec(id,v.r))}
   WORDS=new Map();for(const [id,v] of Object.entries(m.words?.all?.items||{}))if(typeof v==='string'&&v)WORDS.set(id,poet(v)?.w||v);
+  MOODW=new Map();for(const [id,v] of Object.entries(m.mood?.all?.items||{}))if(+v>0&&+v<=MOODS.length)MOODW.set(id,+v-1);
   hist=m.history?.all?.plays&&!(HIST0&&HIST0.to>m.history.all.to)?m.history.all:HIST0;
   const st=m.state?.settings||{};if(ON[st.on])set.on=st.on;if(SVC.includes(st.svc))set.svc=st.svc;if(st.str>=1&&st.str<=5)set.str=Math.round(st.str);set.years=st.years&&typeof st.years==='object'?st.years:{};set.caught=st.caught?1:0;
 }
 /* the Spotify history that came with the files, and how often each song here was played */
 let HIST0=null,HEARD={};
 const playsOf=s=>HEARD[s.id]?.[0]||0;
-const fromRec=(id,p)=>{const b=by.get(id);return {id,t:String(p.t||''),a:String(p.a||''),f:p.f?String(p.f):'',y:+p.y||0,m:Number.isInteger(p.m)?p.m:-1,th:Array.isArray(p.h)?p.h:[],g:Number.isInteger(p.g)?p.g:13,v:/^[\w-]{11}$/.test(p.v||'')?fx(p.v):'',sp:/^[A-Za-z0-9]{22}$/.test(p.s||'')?p.s:b?.sp||'',fp:refile(String(p.p||'Artists > Singles')),...(p.l?{c:{...NONE,ly:one1(String(p.l)),y:+p.y||0}}:{})}};
-const sig=()=>[picks.size,skips.size,moves.size,GONE.size,later.size,set.on,set.svc,set.str,set.caught,hist?.plays||0,Object.keys(set.years).length,WORDS.size,[...picks.values()].reduce((n,p)=>n+(+p.at||0)+String(p.p).length,0),[...notes.values()].reduce((n,p)=>n+p.s*7+p.n.length+3,0)].join('|');
+const fromRec=(id,p)=>{const b=by.get(id);return {id,t:String(p.t||''),a:String(p.a||''),f:p.f?String(p.f):'',y:+p.y||0,m:Number.isInteger(p.m)?p.m:-1,th:Array.isArray(p.h)?p.h:[],g:Number.isInteger(p.g)?p.g:13,v:/^[\w-]{11}$/.test(p.v||'')?fx(p.v):'',sp:/^[A-Za-z0-9]{22}$/.test(p.s||'')?p.s:b?.sp||'',fp:refile(String(p.p||'Artists > Singles')),...(p.l?{c:{...NONE,al:b?.c?.al??-1,ly:one1(String(p.l)),mu:p.u?people1(p.u):b?.c?.mu||[],y:+p.y||0}}:(p.u&&!MU1.has(id)&&MU1.set(id,people1(p.u)),{}))}};
+const sig=()=>[picks.size,skips.size,moves.size,GONE.size,later.size,set.on,set.svc,set.str,set.caught,hist?.plays||0,Object.keys(set.years).length,WORDS.size,[...MOODW].join(),[...picks.values()].reduce((n,p)=>n+(+p.at||0)+String(p.p).length,0),[...notes.values()].reduce((n,p)=>n+p.s*7+p.n.length+3,0)].join('|');
 function write(c,d,f,p){ops.push({c,d,f,p});put('jukebox.queue',ops);rebuild();flush();
   /* whatever changes in the library also goes to the sheet */
-  if(f==='items'&&/^(picks|moves|notes|words|skips|gone)$/.test(c)){const i=Object.keys(p).filter(i=>c!=='skips'&&c!=='notes'||kept(i)||ST.has(i));if(i.length)toSheet(i)}}
+  if(f==='items'&&/^(picks|moves|notes|words|mood|skips|gone)$/.test(c)){const i=Object.keys(p).filter(i=>c!=='skips'&&c!=='notes'||kept(i)||ST.has(i));if(i.length)toSheet(i)}}
 const setting=p=>write('state','settings','',p);
 async function flush(){
   if(busy||!ops.length)return;
@@ -308,10 +310,10 @@ function buildMine(){
   for(const s of LIB){if(s.x&&(picks.has(s.id)||skips.has(s.id)||pk.has((/[\(\[]/.test(s.t)?'='+akey(s.t):akey(short(s.t)))+'|'+akey(lead(s))))){NX++;if(s.x&&skips.has(s.id)&&!picks.has(s.id))lost.push(s);continue}const m=moves.get(s.id);a.push(m?{...s,fo:nodeFor(m)}:s)}
   for(const [id,p] of picks){const s=fromRec(id,p),b=by.get(id);a.push({...s,fp:undefined,fo:nodeFor(s.fp),gi:b?.gi,w:b?.w,c:s.c||b?.c,mine:1,at:+p.at||0})}
   /* the sheet has the last word: rows added or changed there since these files were made */
-  const inA=new Set(a.map(s=>s.id));for(const id in SROW){const r=SROW[id];if(inA.has(id)||!r.t)continue;const off=TOSEND.has(id)?GONE.has(id)||!picks.has(id):r.st==='Removed',b=by.get(id),s={id,t:r.t,a:r.a,f:r.f,y:r.y,m:r.m,th:r.h||[],g:b?.g??(/^Bollywood|^Marathi > Movies/.test(r.p)?0:13),v:r.v,sp:r.sp,c:b?.c||{...NONE,ly:one1(r.ly),y:r.y}};const q={...s,fp:undefined,fo:nodeFor(r.p||'Artists > Singles'),gi:b?.gi,w:b?.w,mine:r.x?0:1,x:r.x?1:0,at:r.at||0};(off?lost:a).push(q);if(!by.has(id))reg({...s,fp:r.p})}
+  const inA=new Set(a.map(s=>s.id));for(const id in SROW){const r=SROW[id];if(inA.has(id)||!r.t)continue;const off=TOSEND.has(id)?GONE.has(id)||UNP.has(id):r.st==='Removed',b=by.get(id),s={id,t:r.t,a:r.a,f:r.f,y:r.y,m:r.m,th:r.h||[],g:b?.g??(/^Bollywood|^Marathi > Movies/.test(r.p)?0:13),v:r.v,sp:r.sp,c:b?.c||{...NONE,ly:one1(r.ly),mu:people1(r.mu),y:r.y}};const q={...s,fp:undefined,fo:nodeFor(r.p||'Artists > Singles'),gi:b?.gi,w:b?.w,mine:r.x?0:1,x:r.x?1:0,at:r.at||0};(off?lost:a).push(q);if(!by.has(id))reg({...s,fp:r.p})}
   a=a.flatMap(s=>{const r=TOSEND.has(s.id)?null:SROW[s.id];if(r?r.st==='Removed':GONE.has(s.id)){lost.push(s);return []}const x=FIX[s.id];if(!s.sp)s.sp=r?.sp||SPX[s.id]||HEARD[s.id]?.[1]||x?.[0]||'';if(!(s.m>=0)&&x?.[1]>=0)s.m=x[1];if(!s.v&&YTX[s.id])s.v=YTX[s.id];if(!s.y&&!cr(s).y&&s.fo>=0){const m=fpath(s.fo).match(/.*\((\d{4})\)/);if(m)s.y=+m[1]}if(!r)return [s];
-    const o={...s};for(const k of ['t','a','f'])if(r[k])o[k]=r[k];if(r.y)o.y=r.y;if(r.m>=0)o.m=r.m;if(r.v)o.v=r.v;if(r.sp)o.sp=r.sp;if(r.p&&r.p!==(s.fo>=0?fpath(s.fo):''))o.fo=nodeFor(r.p);if(r.ly&&r.ly!==cr(s).ly&&r.ly!=='Traditional'&&!WORDS.has(s.id))WORDS.set(s.id,poet(r.ly)?.w||r.ly);if((r.s||r.n)&&!notes.has(s.id))notes.set(s.id,{s:Math.min(5,r.s),n:r.n});return [o]});
-  mine=a;LOST=lost;WHO1=null;cnt=new Map();
+    const o={...s};for(const k of ['t','a','f'])if(r[k])o[k]=r[k];if(r.y)o.y=r.y;if(r.m>=0)o.m=r.m;if(r.v)o.v=r.v;if(r.sp)o.sp=r.sp;if(r.p&&r.p!==(s.fo>=0?fpath(s.fo):''))o.fo=nodeFor(r.p);if(r.ly&&r.ly!==cr(s).ly&&r.ly!=='Traditional'&&!WORDS.has(s.id))WORDS.set(s.id,poet(r.ly)?.w||r.ly);if(r.mu&&!MUW.has(s.id)&&akey(r.mu)!==akey(cr(s).mu.join(', ')))MUW.set(s.id,people1(r.mu));if((r.s||r.n)&&!notes.has(s.id))notes.set(s.id,{s:Math.min(5,r.s),n:r.n});return [o]});
+  complete1(a);mine=a;LOST=lost;WHO1=null;cnt=new Map();
   for(const s of a){
     for(let i=s.fo;i>=0;i=fold[i][1])bump(cnt,i);
     const st=notes.get(s.id)?.s||0,k=st>=5?8:st===4?4:st&&st<3?-2:1+Math.min(3,Math.log2(1+playsOf(s))*.8),c=cr(s);
@@ -346,7 +348,7 @@ const albName=s=>s.f||(s.fo>=0&&fold[s.fo]&&albumFold(fpath(s.fo))?fold[s.fo][0]
 /* one exact Spotify song per album is enough to find its cover */
 function learnCovers(){if(!COVERS)return;for(const s of by.values()){const k=ckey(s);if(s.sp&&!exact.has(k))exact.set(k,s.sp);if(vid(s)&&!seenV.has(k))seenV.set(k,vid(s))}}
 const okPic=u=>{try{const h=new URL(u);return h.protocol==='https:'&&/(^|\.)(spotifycdn\.com|scdn\.co|mzstatic\.com|dzcdn\.net|ytimg\.com|wikimedia\.org)$/.test(h.hostname)?h.href:''}catch{return ''}};
-const okPage=u=>{try{const h=new URL(u);return h.protocol==='https:'&&/(^|\.)(spotify\.com|apple\.com|deezer\.com|youtube\.com|wikipedia\.org)$/.test(h.hostname)?h.href:''}catch{return ''}};
+const okPage=u=>{try{const h=new URL(u);return h.protocol==='https:'&&/(^|\.)(spotify\.com|apple\.com|deezer\.com|youtube\.com|wikipedia\.org|wikidata\.org)$/.test(h.hostname)?h.href:''}catch{return ''}};
 const quick=async(u,ms=8000)=>{const a=new AbortController(),t=setTimeout(()=>a.abort(),ms);try{const r=await fetch(u,{signal:a.signal,credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw r.status;return await r.json()}finally{clearTimeout(t)}};
 /* Deezer answers other sites only this way */
 const jsonp=(u,ms=8000)=>new Promise((ok,no)=>{const f='dz'+Math.random().toString(36).slice(2),sc=document.createElement('script'),end=g=>{clearTimeout(t);delete window[f];sc.remove();g()},t=setTimeout(()=>end(()=>no('slow')),ms);window[f]=j=>end(()=>ok(j));sc.onerror=()=>end(()=>no('blocked'));sc.referrerPolicy='no-referrer';sc.src=u+'&output=jsonp&callback='+f;document.head.append(sc)});
@@ -438,42 +440,72 @@ const WIKI={'Shailendra':['Shailendra (lyricist)'],'Yogesh Gaud':['Yogesh (lyric
 /* names that belong to several people, by what this one does */
 const WIKR={'d:Kamal':['Kamal (director)'],'d:Vijay':['Vijay (Kannada director)'],'d:Hariharan':['Hariharan (director)'],'d:Ranjith':['Ranjith (director)'],'d:Krishna':['Krishna (Tamil director)'],'d:Ashok Kumar':['Ashok Kumar (cinematographer)'],'d:Hari':['Hari (director)'],'d:Prem':['Prem (Kannada director)'],'d:Bala':['Bala (director)'],'d:Siva':['Siva (director)'],'d:Fazil':['Fazil (director)'],'d:Siddique':['Siddique (director)'],'d:Kathir':['Kathir (director)'],'d:Suni':['Suni (director)','Simple Suni'],'d:Krish Jagarlamudi':['Krish (director)','Krish Jagarlamudi'],'d:Raj & DK':['Raj Nidimoru and Krishna D.K.','Raj & DK'],'d:Abbas-Mustan':['Abbas–Mustan'],'d:S. Shankar':['S. Shankar'],'d:Gulzar':['Gulzar'],'d:A.R. Murugadoss':['AR Murugadoss','A. R. Murugadoss'],'d:K. Raghavendra Rao':['K. Raghavendra Rao'],'d:Jeeva':['Jeeva (director)'],'d:Bharathan':['Bharathan'],'d:Prakash':['Prakash (Kannada director)'],'d:Teja':['Teja (director)'],'d:Bhaskar':['Bommarillu Bhaskar'],'d:Atlee':['Atlee (director)','Atlee'],'d:Sukumar':['Sukumar'],'d:Kabir Khan':['Kabir Khan (director)'],'d:Anurag Singh':['Anurag Singh (director)'],'d:Mahesh Babu':['Mahesh Babu (director)'],'d:Shashank':['Shashank (director)'],
 'KK':['KK (singer)'],'Shaan':['Shaan (singer)'],'Karthik':['Karthik (singer)'],'Mano':['Mano (singer)'],'Harini':['Harini (singer)'],'Srinivas':['Srinivas (singer)'],'Sujatha':['Sujatha Mohan'],'Unnikrishnan':['P. Unnikrishnan'],'Devan':['Devan Ekambaram'],'Mukesh':['Mukesh (singer)'],'Hariharan':['Hariharan (singer)'],'Papon':['Papon'],'Rajkumar':['Rajkumar (actor)'],'Usha':['Usha (singer)'],'Suchitra':['Suchitra'],'Tippu':['Tippu (singer)'],'Ranjith':['Ranjith (singer)'],'Kalpana':['Kalpana Raghavendar'],'Sunitha':['Sunitha Upadrashta'],'Shaan ':['Shaan (singer)'],'Badshah':['Badshah (rapper)'],'Raftaar':['Raftaar (rapper)'],'Bohemia':['Bohemia (rapper)'],'James':['James (Bangladeshi singer)','Nagar Baul James'],'Shubh':['Shubh (singer)'],'Kaka':['Kaka (singer)'],'Kumaar':['Kumaar'],'Abhijeet Bhattacharya':['Abhijeet Bhattacharya'],'Ravi':['Ravi (composer)'],'Roshan':['Roshan (music director)'],'Khayyam':['Mohammed Zahur Khayyam'],'Jaidev':['Jaidev'],'Pritam':['Pritam'],'Naushad':['Naushad'],'Arko':['Arko Pravo Mukherjee'],'Usha Khanna':['Usha Khanna'],'O.P. Nayyar':['O. P. Nayyar'],'M.M. Keeravani':['M. M. Keeravani'],'Mithoon':['Mithoon'],'Nachiketa':['Nachiketa Chakraborty'],'Vaali':['Vaali (poet)'],'Veturi':['Veturi'],'Kailasa':['Kailasa (band)'],'Agnee':['Agnee'],'Strings':['Strings (band)'],'Euphoria':['Euphoria (Indian band)'],'Queen':['Queen (band)'],'Eagles':['Eagles (band)'],'Fossils':['Fossils (band)'],'Bhoomi':['Bhoomi (band)'],'Cactus':['Cactus (Indian band)'],'Junoon':['Junoon (band)'],'Aaroh':['Aaroh (band)'],'Fuzon':['Fuzön'],'Noori':['Noori'],'Pentagram':['Pentagram (Indian band)'],'Parvaaz':['Parvaaz (band)'],'Jal':['Jal (band)'],'Josh':['Josh (band)'],'Shakti':['Shakti (band)'],'Blue':['Blue (boy band)'],'Train':['Train (band)'],'Journey':['Journey (band)'],'Kansas':['Kansas (band)'],'Europe':['Europe (band)'],'Toto':['Toto (band)'],'Survivor':['Survivor (band)'],'Foreigner':['Foreigner (band)'],'Keane':['Keane (band)'],'Bastille':['Bastille (band)'],'Aqua':['Aqua (band)'],'Pixies':['Pixies (band)'],'Kiss':['Kiss (band)'],'KISS':['Kiss (band)'],'U2':['U2'],'ABBA':['ABBA'],'Radiohead':['Radiohead'],'Nirvana':['Nirvana (band)'],'Oasis':['Oasis (band)'],'Souls':['Souls (band)'],'Miles':['Miles (band)'],'Soch':['Soch (band)'],'Call':['Call (band)'],'Sanam':['Sanam (band)'],'Overload':['Overload (Pakistani band)'],'Karavan':['Karavan (band)'],'Sting':['Sting (musician)'],'Adele':['Adele'],'Khalid':['Khalid (American singer)'],'Halsey':['Halsey (singer)'],'Avicii':['Avicii']};
-const FBACK={s:['singer','musician'],b:['band','musical group'],c:['composer','musician'],l:['lyricist','poet'],d:['director','film director']};
-const RIGHTD=/director|film ?maker|film producer|screenwriter|auteur|cinematographer|actor/i;
-const faces=new Map(Object.entries(COVERS?get('jukebox.face',{}):{})), faceAsk=new Map();let faceT=0,faceS=0;
+const FBACK={s:['singer','musician'],b:['band','musical group'],c:['composer','musician'],l:['lyricist','poet'],d:['director','film director'],a:['actor','actress','Indian actor']};
+/* actors who share a name with a place, a word or somebody else */
+const WIKA=Object.fromEntries('Vijay=Vijay (actor)|Vikram=Vikram (actor)|Dev=Dev (Bengali actor)|Jeet=Jeet (actor)|Pran=Pran (actor);Pran|Rahman=Rahman (actor)|Dileep=Dileep (actor)|Nani=Nani (actor)|Yash=Yash (actor)|Darshan=Darshan (actor)|Ganesh=Ganesh (actor)|Arya=Arya (actor)|Mohan=Mohan (actor)|Siddharth=Siddharth (actor)|Srikanth=Srikanth (actor, born 1968);Srikanth (actor)|Mukesh=Mukesh (actor)|Rajkumar=Rajkumar (actor)|Prabhu=Prabhu (actor)|Sudeep=Sudeepa|Murali=Murali (Tamil actor)|Lal=Lal (actor)|Madhu=Madhu (actor)|Siddique=Siddique (actor)|Meena=Meena (actress)|Simran=Simran (actress)|Sneha=Sneha (actress)|Bhavana=Bhavana (actress)|Lakshmi=Lakshmi (actress)|Radha=Radha (actress)|Amala=Amala (actress);Amala Akkineni|Ramya=Divya Spandana|Kalpana=Kalpana (Kannada actress)|Manjula=Manjula (Kannada actress)|Madhavi=Madhavi (actress)|Sukanya=Sukanya (actress)|Laila=Laila Mehdin|Urvashi=Urvashi (actress)|Sunil=Sunil (actor)|Suman=Suman (actor)|Kishore=Kishore (actor)|Innocent=Innocent (actor)|Kunal=Kunal (actor)|Abbas=Abbas (actor)|Roja=Roja (actress)|Krishna=Krishna (Telugu actor)|Venkatesh=Venkatesh (actor)|Naresh=Naresh (actor)|Tarun=Tarun (actor)|Vivek=Vivek (actor)|Upendra=Upendra (actor)|Ambika=Ambika (actress, born 1962);Ambika (actress)|Bharath=Bharath (actor)|Rehman=Rehman (actor)|Mehmood=Mehmood (actor);Mehmood Ali|Nanda=Nanda (actress)|Helen=Helen (actress)|Tabu=Tabu (actress)|Sadhana=Sadhana Shivdasani|Mumtaz=Mumtaz (Indian actress)|Agha=Agha (actor)|Bindu=Bindu (actress)|Imran Khan=Imran Khan (Indian actor)|Junaid Khan=Junaid Khan (Indian actor)|Zakir Hussain=Zakir Hussain (actor)|Karthik Muthuraman=Karthik (actor)|Vishnuvardhan=Vishnuvardhan (actor)|Lakshmi Menon=Lakshmi Menon (actress)|Sharada=Sharada (actress)|Geetha=Geetha (actress)|Anjali=Anjali (actress, born 1986);Anjali (actress)|Annie=Annie (actress)|Raja=Raja Abel|Narain=Narain (actor)|Savitri=Savitri (actress)|Jamuna=Jamuna (actress)|Kasthuri=Kasthuri (actress)|Jeevan=Jeevan (actor)'.split('|').map(x=>{const [n,t]=x.split('=');return [n,t.split(';')]}));
+const RIGHTD=/director|film ?maker|film producer|screenwriter|auteur|cinematographer|actor|playwright/i, RIGHTA=/actor|actress|film|performer|dancer|comedian|model|theat|television|personality|politician/i;
+const faces=new Map(Object.entries(COVERS?get('jukebox.face2',{}):{})), faceAsk=new Map(), dead1=new Set();let faceT=0,faceS=0;
 const RIGHT=/poet|lyric|song|sing|vocal|music|compos|writer|rapper|band|saint|mystic|playwright|author|novelist|screenwriter|guitar|pianist|violin|cell|sitar|sarod|flaut|flut|drum|percussion|trumpet|saxoph|bassist|duo|trio|quartet|ensemble|orchestra|qawwal|griot|kora|oud|player|DJ|group/i, WRONG=/album|\b(19|20)\d\d (film|song|novel)|song by|disambiguation|topics referred|given name|surname|genre|instrument\b/i;
-/* role: s singer, b band, c composer, l lyricist or poet, d director */
+const rightFor=r=>r==='d'?RIGHTD:r==='a'?RIGHTA:RIGHT;
+const faceKey=(n,r)=>r==='d'?'d:'+n:r==='a'?'a:'+n:n;
+const keepFace=(k,x)=>{faces.set(k,x);clearTimeout(faceS);faceS=setTimeout(()=>put('jukebox.face2',Object.fromEntries([...faces].slice(-2500))),900)};
+/* role: s singer, b band, c composer, l lyricist or poet, d director, a actor. Nobody is left out: Wikipedia by name, Deezer, a search on Wikipedia, Wikidata */
 function face(name0,role){
-  const name=role==='d'?'d:'+name0:name0,singer=role==='s'||role==='b'||role===1||role===true;
-  if(!COVERS||!name0)return Promise.resolve(null);const h=faces.get(name);if(Array.isArray(h))return Promise.resolve(okPic(h[0])?h:null);if(h&&Date.now()-h<12096e5)return Promise.resolve(null);
-  if(!faceAsk.has(name)){let ok;const p=new Promise(r=>ok=r);faceAsk.set(name,{p,ok,singer,role,n:name0});clearTimeout(faceT);faceT=setTimeout(askFaces,70)}
-  return faceAsk.get(name).p;
+  role=role===1||role===true?'s':role||'s';const key=faceKey(name0,role);if(!COVERS||!name0)return Promise.resolve(null);
+  const h=faces.get(key);if(Array.isArray(h)&&okPic(h[0])&&!dead1.has(h[0]))return Promise.resolve(h);
+  const f=FACEJ[(role==='d'||role==='a'?role+':':'')+(role==='a'?name0:akey(name0))];if(Array.isArray(f)&&okPic(f[0])&&!dead1.has(f[0]))return Promise.resolve([okPic(f[0]),okPage(f[1]||'')||'https://en.wikipedia.org',f[2]||'Wikipedia']);
+  if(h&&!Array.isArray(h)&&Date.now()-h<2592e5)return Promise.resolve(null);
+  if(!faceAsk.has(key)){let ok;const p=new Promise(r=>ok=r);faceAsk.set(key,{p,ok,role,n:name0});clearTimeout(faceT);faceT=setTimeout(askFaces,70)}
+  return faceAsk.get(key).p;
+}
+const wikiQ=p=>quick('https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=pageimages%7Cdescription&piprop=thumbnail&pithumbsize=500&pilimit=50&'+p,12000);
+const pageHit=(p,role)=>{const d=p?.description||'',u=okPic(p?.thumbnail?.source||'');return u&&!dead1.has(u)&&rightFor(role).test(d)&&!WRONG.test(d)?[u,'https://en.wikipedia.org/wiki/'+encodeURIComponent(p.title.replace(/ /g,'_')),'Wikipedia']:null};
+const WORDR={s:'singer',b:'band',c:'music composer',l:'lyricist poet',d:'film director',a:'film actor'};
+async function faceDeezer(n){const j=await jsonp('https://api.deezer.com/search/artist?q='+encodeURIComponent(n)+'&limit=8');for(const r of j.data||[]){const u=okPic(r.picture_big||'');if(akey(r.name||'')===akey(n)&&u&&!/\/artist\/\//.test(u)&&!dead1.has(u))return [u,okPage(r.link||'')||'https://www.deezer.com','Deezer']}return null}
+async function faceSearch(n,role){const j=(await wikiQ('generator=search&gsrlimit=6&gsrsearch='+encodeURIComponent(n+' '+WORDR[role]))).query||{};for(const p of (j.pages||[]).sort((a,b)=>a.index-b.index))if(akey(bare(p.title))===akey(n)){const h=pageHit(p,role);if(h)return h}return null}
+/* Wikidata keeps a photo for many people whose page has none */
+async function faceData(n,role){
+  const j=await quick('https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&language=en&type=item&limit=6&search='+encodeURIComponent(n)),L=(j.search||[]).filter(x=>akey(bare(x.label||''))===akey(n)&&rightFor(role).test(x.description||'')&&!WRONG.test(x.description||''));if(!L.length)return null;
+  const e=(await quick('https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&props=claims&ids='+L.map(x=>x.id).join('%7C'))).entities||{};for(const x of L){const f=e[x.id]?.claims?.P18?.[0]?.mainsnak?.datavalue?.value;if(f){const u=okPic('https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(f)+'?width=500');if(u&&!dead1.has(u))return [u,'https://www.wikidata.org/wiki/'+x.id,'Wikidata']}}
+  return null;
 }
 async function askFaces(){
   const L=[...faceAsk].filter(([,x])=>!x.sent);let part=[],n=0;const parts=[part];
-  for(const [name,x] of L){x.sent=1;const n0=x.n,t=WIKR[name]||(x.role!=='d'&&WIKI[n0])||[...new Set([n0,n0.replace(/\.(?=\S)/g,'. ').replace(/\s+/g,' '),...(FBACK[x.role]||[]).slice(0,/[ .-]/.test(n0)?1:2).map(r=>n0+' ('+r+')')])];if(n+t.length>45){parts.push(part=[]);n=0}part.push([name,x,t]);n+=t.length}
+  for(const [name,x] of L){x.sent=1;const n0=x.n,t=(x.role==='a'?WIKA[n0]:WIKR[name]||(x.role!=='d'&&WIKI[n0]))||[...new Set([n0,n0.replace(/\.(?=\S)/g,'. ').replace(/\s+/g,' '),...(FBACK[x.role]||[]).slice(0,/[ .-]/.test(n0)?1:3).map(r=>n0+' ('+r+')')])];if(n+t.length>45){parts.push(part=[]);n=0}part.push([name,x,t]);n+=t.length}
   for(const q of parts)if(q.length)await (async()=>{
-    let to=new Map(),pg=new Map(),bad=0;
-    try{const j=(await quick('https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&redirects=1&prop=pageimages%7Cdescription&piprop=thumbnail&pithumbsize=500&pilimit=50&titles='+encodeURIComponent(q.flatMap(x=>x[2]).join('|')),12000)).query||{};
-      for(const x of [...(j.normalized||[]),...(j.redirects||[])])to.set(x.from,x.to);for(const x of j.pages||[])pg.set(x.title,x)}catch{bad=1}
-    await Promise.all(q.map(async([name,x,ts])=>{let hit=null;
-      for(let t of ts){for(let i=0;i<4&&to.has(t);i++)t=to.get(t);const p=pg.get(t),d=p?.description||'',u=okPic(p?.thumbnail?.source||'');if(u&&(x.role==='d'?RIGHTD:RIGHT).test(d)&&!WRONG.test(d)){hit=[u,'https://en.wikipedia.org/wiki/'+encodeURIComponent(t.replace(/ /g,'_')),'Wikipedia'];break}}
-      /* singers and bands may also be on Deezer under exactly the same name */
-      if(!hit&&x.singer)hit=await ask('dz',async()=>{const j=await jsonp('https://api.deezer.com/search/artist?q='+encodeURIComponent(x.n)+'&limit=6');for(const r of j.data||[])if(akey(r.name||'')===akey(x.n)&&okPic(r.picture_big||'')&&!/\/artist\/\//.test(r.picture_big))return [okPic(r.picture_big),okPage(r.link||'')||'https://www.deezer.com','Deezer'];return null});
-      if(hit||!bad)faces.set(name,hit||Date.now());faceAsk.delete(name);x.ok(hit)}));
-    clearTimeout(faceS);faceS=setTimeout(()=>put('jukebox.face',Object.fromEntries([...faces].slice(-1500))),900)})();
+    const to=new Map(),pg=new Map();let bad=0;
+    try{const j=(await wikiQ('redirects=1&titles='+encodeURIComponent(q.flatMap(x=>x[2]).join('|')))).query||{};for(const x of [...(j.normalized||[]),...(j.redirects||[])])to.set(x.from,x.to);for(const x of j.pages||[])pg.set(x.title,x)}catch{bad=1}
+    for(const [name,x,ts] of q){let hit=null;for(let t of ts){for(let i=0;i<4&&to.has(t);i++)t=to.get(t);if(hit=pageHit(pg.get(t),x.role))break}
+      const end=h=>{if(h)keepFace(name,h);else if(!bad)keepFace(name,Date.now());faceAsk.delete(name);x.ok(h)};if(hit){end(hit);continue}
+      queued(async()=>{const song=!/^[da]$/.test(x.role);return (song&&await ask('dz',()=>faceDeezer(x.n)))||await ask('wk',()=>faceSearch(x.n,x.role))||await ask('wd',()=>faceData(x.n,x.role))||null}).then(end)}
+  })();
+}
+/* the picture itself: when an address no longer works the next source is asked, and whoever has no photo anywhere stands with the cover of their best-known song here */
+let FACES0=null, FACESN=null;
+function songOf1(n,role){
+  if(FACESN!==mine){FACESN=mine;FACES0=new Map();if(ready.all)for(const [r,m] of Object.entries(everyone()))for(const x of m.values())if(x.s0){const k=(r==='a'?'a:'+x.k:x.k);if(!FACES0.has(k))FACES0.set(k,x.s0)}}
+  return FACES0.get(role==='a'&&!actBoth(n)?'a:'+n:akey(n))||FACES0.get(akey(n))||null;
+}
+async function faceOn(n,role){
+  for(let i=0;i<5;i++){const x=await face(n,role);if(!x)break;const p=await loadPic(x[0]);if(p)return [p,x];dead1.add(x[0]);faces.delete(faceKey(n,role))}
+  const s=songOf1(n,role);if(!s)return null;const x=await cover(s,1),p=x&&await loadPic(x[0]);return p?[p,x,1]:null;
+}
+/* once a visit, the ones on the wall are asked for ahead of time, a few at a time */
+async function faceAhead(){
+  if(!COVERS||navigator.connection?.saveData)return;const W=everyone();let n=0;
+  for(const r of ['l','p','m','d','a','s','b'])for(const x of onWall(r).sort((a,b)=>b.c-a.c).slice(0,40)){const q=r==='p'?'l':r==='m'?'c':r;if(faces.has(faceKey(x.n,q)))continue;if(++n>60)return;await face(x.n,q);await new Promise(z=>setTimeout(z,60))}
 }
 /* a hidden box is never seen, so its parent is watched instead */
 /* a person: a round picture in black and white, initials until it comes */
 const roleOf=n=>BANDS.has(akey(n))?'b':'s';
 function man(n,role,cls='pic1'){
   const e=dress(E('span',{cls,'aria-hidden':'true'},E('span',{cls:'no in',text:initials(n)})),ink(num(akey(n))));if(!COVERS)return e;
-  lookOut(e,async()=>{const x=await face(canon(n),role||roleOf(n)),i=x&&await loadPic(x[0]);if(!i||!e.isConnected)return;e.append(i);if(!calm)i.animate([{opacity:0},{opacity:1}],260)});return e;
+  lookOut(e,async()=>{const f=await faceOn(role==='a'?n:canon(n),role||roleOf(n)),i=f?.[0];if(!i||!e.isConnected)return;if(f[2])e.classList.add('cvd');e.append(i);if(!calm)i.animate([{opacity:0},{opacity:1}],260)});return e;
 }
 /* the same in two inks, filling a tile or the top of a page; the credit says where the photo lives */
 function duot(n,role,l,credit){
   const e=dress(E('span',{cls:'duot off','aria-hidden':'true'}),l||ink(num(akey(n))));if(!COVERS)return e;
-  lookOut(e,async()=>{const x=await face(canon(n),role||roleOf(n)),i=x&&await loadPic(x[0]);if(!i||!e.isConnected)return;e.classList.remove('off');e.append(i);if(!calm)e.animate([{opacity:0},{opacity:1}],420);if(credit)credit(x)});return e;
+  lookOut(e,async()=>{const f=await faceOn(role==='a'?n:canon(n),role||roleOf(n)),i=f?.[0],x=f?.[1];if(!i||!e.isConnected)return;e.classList.remove('off');e.append(i);if(!calm)e.animate([{opacity:0},{opacity:1}],420);if(credit)credit(x)});return e;
 }
 /* ---------- a song, full size ---------- */
 const hr=h=>{h%=24;return (h%12||12)+(h<12?' am':' pm')};
@@ -538,7 +570,7 @@ function dropSheet(ids,done){
 }
 
 /* ---------- adding, hiding, moving, waiting ---------- */
-const record=(s,p)=>{const c=cr(s),r={t:s.t,a:s.a,g:s.g,m:s.m,p:p||place(s),at:Date.now()};if(s.f)r.f=s.f;if(s.y||c.y)r.y=s.y||c.y;if(s.th?.length)r.h=s.th;if(s.v)r.v=s.v;if(s.sp)r.s=s.sp;if(c.ly&&!CRED.has(s.id))r.l=c.ly;return r};
+const record=(s,p)=>{const c=cr(s),r={t:s.t,a:s.a,g:s.g,m:s.m,p:p||place(s),at:Date.now()};if(s.f)r.f=s.f;if(s.y||c.y)r.y=s.y||c.y;if(s.th?.length)r.h=s.th;if(s.v)r.v=s.v;if(s.sp)r.s=s.sp;if(c.ly&&!CRED.has(s.id)&&c.ly!==LY1.get(s.id))r.l=c.ly;if(c.mu.length&&!CRED.has(s.id))r.u=c.mu.join(', ');if(s.mg)r.m=-1;return r};
 const backAll=(c,ids)=>{const in_=new Map();for(const id of ids){let hit=0;for(const d of Object.keys(srv[c]||{}))if(srv[c][d].items?.[id]){(in_.get(d)||in_.set(d,{}).get(d))[id]=0;hit=1}for(const o of ops)if(o.c===c&&o.p[id]){(in_.get(o.d)||in_.set(o.d,{}).get(o.d))[id]=0;hit=1}if(!hit)(in_.get(month())||in_.set(month(),{}).get(month()))[id]=0}for(const [d,p] of in_)write(c,d,'items',p)};
 function add(ids,path,ly){
   const items={};for(const id of ids){const s=by.get(id);if(s&&!kept(id)){items[id]=record(s,path);if(ly&&!cr(s).ly)items[id].l=ly}}
@@ -867,44 +899,44 @@ function drawLike(v,id){
 const genTaste=g=>{const l=notSet(genSongs(g));return [...l.filter(s=>!kept(s.id)),...l.filter(s=>kept(s.id))].slice(0,8)};
 /* ================= People: whoever wrote, composed, sang or filmed what is in the library ================= */
 let DIRS={n:[],f:{},a:{}}, SCRIPT={}, psort=get('jukebox.psort','many'), pgrp='All';
-const ROLES={l:{r:'lyricists',t:'Lyricists',one:'Words',p:'The people who found the words.'},p:{r:'poets',t:'Poets',one:'Words',p:'Their poems became songs.'},m:{r:'composers',t:'Composers',one:'Music',p:'Whoever made the tune.'},d:{r:'directors',t:'Directors',one:'Films',p:'The songs of the films they made.'},s:{r:'singers',t:'Singers',one:'Voice',p:'The voices you keep.'},b:{r:'bands',t:'Bands',one:'Band',p:'Groups, from Karachi to Liverpool.'}};
+const ROLES={l:{r:'lyricists',t:'Lyricists',one:'Words',p:'The people who found the words.'},p:{r:'poets',t:'Poets',one:'Words',p:'Their poems became songs.'},m:{r:'composers',t:'Composers',one:'Music',p:'Whoever made the tune.'},d:{r:'directors',t:'Directors',one:'Films',p:'The songs of the films they made.'},a:{r:'actors',t:'Actors',one:'Acted',p:'The songs of the films they acted in.'},s:{r:'singers',t:'Singers',one:'Voice',p:'The voices you keep.'},b:{r:'bands',t:'Bands',one:'Band',p:'Groups, from Karachi to Liverpool.'}};
 const ROLE1=Object.fromEntries(Object.entries(ROLES).map(([k,x])=>[x.r,k]));
 /* who directed the film a song belongs to */
-const dirOf=s=>{const al=cr(s).al,a=al>=0&&DIRS.a[al];if(a)return a[2].map(i=>DIRS.n[i]);let k='';if(s.fo>=0&&fold[s.fo]&&/\(\d{4}\)$/.test(fold[s.fo][0]))k=fold[s.fo][0];else if(s.f&&(s.y||cr(s).y))k=s.f+' ('+(s.y||cr(s).y)+')';const f=k&&(DIRS.f[k]||DIRS.f[TIDY.f[k]]);return f?f.map(i=>DIRS.n[i]):[]};
+const dirOf=s=>{const al=cr(s).al,a=al>=0&&DIRS.a[al];if(a)return a[2].map(i=>DIRS.n[i]);let k='';if(s.fo>=0&&fold[s.fo]&&/\(\d{4}\)$/.test(fold[s.fo][0]))k=fold[s.fo][0];else if(s.f&&(s.y||cr(s).y))k=s.f+' ('+(s.y||cr(s).y)+')';const f=k&&(DIRS.f[k]||DIRS.f[TIDY.f[k]]);if(f)return f.map(i=>DIRS.n[i]);const x=FILMX.size&&filmKey(s);return x&&FILMX.get(x)?.d||[]};
 /* names that stand in the singer's place without singing */
 const NOTSING=new Set(['Pritam','Irshad Kamil','Shashwat Sachdev','Alex Heffes','Ram Sampath','Shankar-Ehsaan-Loy','Vishal-Shekhar','Sachin-Jigar','Jeet Gannguli','Tanishk Bagchi','Salim-Sulaiman','Sajid-Wajid','Laxmikant-Pyarelal','Kalyanji-Anandji','Shankar-Jaikishan','Jatin-Lalit','Nadeem-Shravan','Ajay-Atul','Anu Malik','Devi Sri Prasad','Meet Bros Anjjan','Meet Bros','JAM8','Various artists','Various Artists','Traditional','Chorus','Instrumental / background score','Kusumagraj (poet)','Ludwig van Beethoven','Johann Sebastian Bach','Frédéric Chopin','Wolfgang Amadeus Mozart','Antonio Vivaldi','Ennio Morricone','John Williams','Ludovico Einaudi','Carter Burwell','Graham Coxon','Daniel B. George','John Stewart Eduri','Sanchit Balhara','Podcast on Hindi film lyricists','Rochak Kohli','Shantanu Moitra','M.M. Keeravani','Santhosh Narayanan','Harris Jayaraj'].map(akey));
 const NOBODY=/^(traditional|unknown|various|instrumental|chorus)\b/i;
 /* what somebody did in one song: l words, m music, s voice, d film */
 function didIn(s,k){
   let o='';const c=cr(s);if(c.ly&&names(c.ly).some(n=>akey(n)===k))o+='l';const m=c.mu.some(n=>akey(n)===k);if(m)o+='m';
-  const a=names(s.a);if(a.some(n=>akey(n)===k)&&!(m&&a.length>1)&&!NOTSING.has(k))o+='s';if(dirOf(s).some(n=>akey(n)===k))o+='d';return o;
+  const a=names(s.a);if(a.some(n=>akey(n)===k)&&!(m&&a.length>1)&&!NOTSING.has(k))o+='s';if(dirOf(s).some(n=>akey(n)===k))o+='d';if(castOf(s).some(n=>actBoth(n)&&akey(n)===k))o+='a';return o;
 }
 /* everybody, counted once for each thing they do; worked out when somebody asks */
 function everyone(){
-  if(WHO1)return WHO1;const W={l:new Map(),p:new Map(),m:new Map(),d:new Map(),s:new Map(),b:new Map()};
-  const put3=(r,n)=>{const k=akey(n);if(!k||NOBODY.test(n))return;let x=W[r].get(k);if(!x)W[r].set(k,x={k,c:0,v:new Map()});x.c++;x.v.set(n,(x.v.get(n)||0)+1)};
-  for(const s of mine){const c=cr(s),mu=new Set(c.mu.map(akey)),a=names(s.a);
+  if(WHO1)return WHO1;const W={l:new Map(),p:new Map(),m:new Map(),d:new Map(),a:new Map(),s:new Map(),b:new Map()},val=s=>playsOf(s)*3+(notes.get(s.id)?.s||0)*2+(s.sp?2:0)+(vid(s)?1:0);let s0=null;
+  const put3=(r,n)=>{const k=r==='a'?n:akey(n);if(!k||NOBODY.test(n))return;let x=W[r].get(k);if(!x)W[r].set(k,x={k,c:0,v:new Map(),s0,f:new Set()});else if(val(s0)>val(x.s0))x.s0=s0;x.c++;if(s0.fo>=0)x.f.add(s0.fo);x.v.set(n,(x.v.get(n)||0)+1)};
+  for(const s of mine){s0=s;const c=cr(s),mu=new Set(c.mu.map(akey)),a=names(s.a);
     if(c.ly)for(const n of names(c.ly))put3(PINFO.has(akey(n))?'p':'l',n);
     for(const n of c.mu)put3('m',n);
     for(const n of a){const k=akey(n);if(BANDS.has(k))put3('b',n);else if(!NOTSING.has(k)&&!(mu.has(k)&&a.length>1))put3('s',n)}
-    for(const n of dirOf(s))put3('d',n)}
-  for(const r in W)for(const x of W[r].values())x.n=CANON.get(x.k)||(r==='b'&&BANDS.get(x.k))||(r==='p'&&PINFO.get(x.k)?.n)||[...x.v].sort((a,b)=>b[1]-a[1])[0][0];
+    for(const n of dirOf(s))put3('d',n);for(const n of castOf(s))put3('a',n)}
+  for(const r in W)for(const x of W[r].values())x.n=r==='a'?x.k:CANON.get(x.k)||(r==='b'&&BANDS.get(x.k))||(r==='p'&&PINFO.get(x.k)?.n)||[...x.v].sort((a,b)=>b[1]-a[1])[0][0];
   return WHO1=W;
 }
 /* the ones worth a place on the wall: ten songs, or a page of their own; every band and every poet */
-const onWall=r=>[...everyone()[r].values()].filter(x=>r==='b'||r==='p'||x.c>=10||r==='l'&&POETS.some(p=>akey(p.w)===x.k));
-const per=(x,r)=>E('a',{cls:'per',href:whoHref(x.n,r)},man(x.n,r==='p'?'l':r==='m'?'c':r),E('b',{text:x.n}),E('span',{text:howMany(x.c)}));
+const onWall=r=>[...everyone()[r].values()].filter(x=>r==='b'||r==='p'||x.c>=10&&(r!=='a'||x.f.size>1)||r==='l'&&POETS.some(p=>akey(p.w)===x.k));
+const per=(x,r)=>E('a',{cls:'per',href:whoHref(x.n,r)},man(x.n,r==='p'?'l':r==='m'?'c':r),E('b',{text:x.n.replace('Balasubrahmanyam','Balasubrah\u00admanyam')}),E('span',{text:howMany(x.c)}));
 const pways=k=>E('nav',{cls:'ways w','aria-label':'People'},E('a',{href:'#people','aria-current':k===''?'page':null},'All'),Object.entries(ROLES).map(([i,x])=>E('a',{href:'#people/'+x.r,'aria-current':k===i?'page':null},x.t)));
 function drawPeople(k='',val=''){
   const v=$('v-people');
   if(!ready.all){v.replaceChildren(E('header',{cls:'top w'},E('h1',{text:'People'}),E('p',{text:ready.fail?failText():'One moment…'})));return}
   let n=val;try{n=decodeURIComponent(val)}catch{}
-  if(k==='p'||k==='d')return drawPerson(v,n,k==='d');
+  if(k==='p'||k==='d'||k==='a')return drawPerson(v,n,k==='p'?'':k);
   if(k==='w'){location.replace(whoHref(n));return}if(k==='n'&&MORE[+val]){location.replace(whoHref(MORE[+val].w));return}
   const old=POETS.find(p=>p.k===k);if(old){location.replace(whoHref(old.w));return}
   const r=ROLE1[k];if(r==='p')return drawPoets(v);if(r)return drawRole(v,r);
   const W=everyone(),t=poetToday(),n1=Object.values(W).reduce((a,m)=>a+m.size,0);
-  v.replaceChildren(pways(''),seek('people'),E('header',{cls:'top sm w'},E('h1',{text:'People'}),E('p',{text:`${fmt(n1)} people wrote, composed, sang and filmed your ${fmt(mine.length)} songs.`})),
+  v.replaceChildren(pways(''),seek('people'),E('header',{cls:'top sm w'},E('h1',{text:'People'}),E('p',{text:`${fmt(n1)} people wrote, composed, sang, filmed and acted out your ${fmt(mine.length)} songs.`})),
     E('div',{cls:'w dk'},Object.entries(ROLES).map(([r,x])=>{const l=onWall(r).sort((a,b)=>b.c-a.c);if(!l.length)return null;
       return [E('h2',{style:'display:flex;align-items:baseline;justify-content:space-between;gap:12px'},x.t,E('a',{cls:'lk1',href:'#people/'+x.r},`See all ${fmt(l.length)}`)),E('div',{cls:'slide',style:'margin-top:4px'},(r==='p'&&t?[...l.filter(y=>y.k===akey(t.n)),...l.filter(y=>y.k!==akey(t.n))]:l).slice(0,14).map(y=>per(y,r)))]})));
 }
@@ -927,29 +959,30 @@ const bars=l=>{const m=Math.max(...l.map(x=>x[1]));return E('div',{},l.map(([n,c
 /* one person, whatever they did: words, music, voice, films */
 let prole='';
 function drawPerson(v,name,apart){
-  const k=akey(name),me=apart?'d':'',nm=canon(name),pt=apart?null:poet(name),pi=apart?null:PINFO.get(k),here=location.hash,noD=!apart&&APART.has(k);
-  const did=s=>{let o=didIn(s,k);if(apart)o=o.includes('d')?'d':'';else if(noD)o=o.replace('d','');return o};
-  const cnt1={l:0,m:0,s:0,d:0},co={l:new Map(),m:new Map(),s:new Map()},films=new Map(),have=[],roles=new Map();
+  const k=akey(name),nm=apart==='a'?name:canon(name),pt=apart?null:poet(name),pi=apart?null:PINFO.get(k),here=location.hash,noD=!apart&&APART.has(k);
+  const did=s=>{if(apart==='a')return castOf(s).includes(nm)?'a':'';let o=didIn(s,k);if(apart)o=o.includes('d')?'d':'';else if(noD)o=o.replace('d','');return o};
+  const cnt1={l:0,m:0,s:0,d:0,a:0},co={l:new Map(),m:new Map(),s:new Map()},films=new Map(),acted=new Map(),have=[],roles=new Map();
   for(const s of mine){const o=did(s);if(!o)continue;have.push(s);roles.set(s.id,o);for(const c of o)cnt1[c]++;const c=cr(s);
     for(const n of pens(c.ly))if(!NOBODY.test(n)&&akey(n)!==k)bump(co.l,canon(n));for(const n of c.mu)if(akey(n)!==k&&!NOBODY.test(n))bump(co.m,canon(n));if(!o.includes('s')||o.length>1)for(const n of names(s.a))if(akey(n)!==k&&!NOTSING.has(akey(n))&&!NOBODY.test(n))bump(co.s,canon(n));
-    if(o.includes('d')&&s.fo>=0)(films.get(s.fo)||films.set(s.fo,[]).get(s.fo)).push(s)}
-  const R=['d','l','m','s'].filter(r=>cnt1[r]),main=R.slice().sort((a,b)=>cnt1[b]-cnt1[a])[0]||'s',photo=main==='m'?'c':main==='s'&&BANDS.has(k)?'b':main;if(!R.includes(prole))prole='';
+    if(o.includes('d')&&s.fo>=0)(films.get(s.fo)||films.set(s.fo,[]).get(s.fo)).push(s);if(o.includes('a')&&s.fo>=0)(acted.get(s.fo)||acted.set(s.fo,[]).get(s.fo)).push(s)}
+  const R=['a','d','l','m','s'].filter(r=>cnt1[r]),main=R.slice().sort((a,b)=>cnt1[b]-cnt1[a])[0]||'s',photo=main==='m'?'c':main==='s'&&BANDS.has(k)?'b':main;if(!R.includes(prole))prole='';
   const ids=new Set(pt?.ids||[]),fresh2=()=>[...(pt?.ids||[]).map(x=>by.get(x)).filter(free),...[...by.values()].filter(s=>free(s)&&!ids.has(s.id)&&did(s)).sort((a,b)=>!!a.k2-!!b.k2||(b.r||0)-(a.r||0)||near(b)-near(a))];
-  const sc=SCRIPT[k],box=E('div',{}),acts=E('div',{cls:'acts'}),sg=E('div',{cls:'seg',role:'group','aria-label':'What they did'}),WORK={d:'Directed',l:'Words',m:'Music',s:BANDS.has(k)?'Songs':'Voice'};
+  const sc=SCRIPT[k],box=E('div',{}),acts=E('div',{cls:'acts'}),sg=E('div',{cls:'seg',role:'group','aria-label':'What they did'}),WORK={a:'Acted',d:'Directed',l:'Words',m:'Music',s:BANDS.has(k)?'Songs':'Voice'};
   const list=()=>{const ok=s=>!prole||(roles.get(s.id)||did(s)).includes(prole),H=have.filter(ok),nw=fresh2().filter(ok);
     if(R.length>1)sg.replaceChildren(E('button',{type:'button','aria-pressed':String(!prole),onclick:()=>{prole='';list()}},'All'),...R.map(r=>E('button',{type:'button','aria-pressed':String(prole===r),onclick:()=>{prole=r;list()}},`${WORK[r]} ${fmt(cnt1[r])}`)));
-    acts.replaceChildren(...[rowButton([...H,...nw],'go'),E('button',{cls:'btn',type:'button',onclick:()=>addSheet(main==='l'?{ly:nm}:{q:nm})},'Add songs'),H.length>0&&shufBtn(nm,H),nw.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playList(nm,nw,1)},'New to me'),H.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(nm,[...H,...nw.slice(0,60)])},'Send to Spotify')].filter(Boolean));
-    const top=m=>[...m].sort((a,b)=>b[1]-a[1]).slice(0,7),fl=[...films].map(([fo,l])=>[fo,l]).sort((a,b)=>b[1].length-a[1].length||(fold[a[0]][0]<fold[b[0]][0]?-1:1));
-    const hasF=new Set([...films.keys()].map(f=>akey(fold[f][0].replace(/\s*\(\d{4}\)$/,'')))),ot=cnt1.d||apart?Object.entries(DIRS.a).filter(([,a])=>a[2].some(i=>akey(DIRS.n[i])===k)&&!hasF.has(akey(a[0]))).sort((a,b)=>b[1][1]-a[1][1]):[];
+    acts.replaceChildren(...[rowButton([...H,...nw],'go'),E('button',{cls:'btn',type:'button',onclick:()=>addSheet(main==='l'?{ly:nm}:main==='a'?{}:{q:nm})},'Add songs'),H.length>0&&shufBtn(nm,H),nw.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playList(nm,nw,1)},'New to me'),H.length>0&&E('button',{cls:'btn',type:'button',onclick:()=>playlistSheet(nm,[...H,...nw.slice(0,60)])},'Send to Spotify')].filter(Boolean));
+    const top=m=>[...m].sort((a,b)=>b[1]-a[1]).slice(0,7),byN=m=>[...m].sort((a,b)=>b[1].length-a[1].length||(fold[a[0]][0]<fold[b[0]][0]?-1:1)),fl=byN(films),fa=byN(acted);
+    const hasF=new Set([...films.keys(),...acted.keys()].map(f=>akey(fold[f][0].replace(/\s*\(\d{4}\)$/,'')))),ot=cnt1.d||apart?Object.entries(DIRS.a).filter(([,a])=>a[2].some(i=>akey(DIRS.n[i])===k)&&!hasF.has(akey(a[0]))).sort((a,b)=>b[1][1]-a[1][1]):cnt1.a?Object.entries(DIRS.x||{}).filter(([,a])=>a.some(i=>DIRS.an[i]===nm)).map(([i])=>[i,DIRS.a[i]]).filter(([,a])=>a&&!hasF.has(akey(a[0]))).sort((a,b)=>b[1][1]-a[1][1]):[];
     const filmTile=([fo,l])=>sleeve('#library/f/'+fo,fold[fo][0].replace(/\s*\(\d{4}\)$/,''),`${(/\((\d{4})\)$/.exec(fold[fo][0])||[])[1]||''}, ${howMany(l.length)}`,look(l[0]),'',l[0]);
     box.replaceChildren(...[
       (!prole||prole==='d')&&fl.length>0&&[E('h2',{text:fl.length===1?'One film directed':`${fl.length} films directed`}),E('div',{cls:fl.length>4?'slide':'sleeves'},fl.map(filmTile))],
-      (!prole||prole==='d')&&ot.length>0&&[E('h2',{text:'Films you have nothing from'}),E('div',{cls:'slide'},ot.slice(0,24).map(([ref,a])=>sleeve('#explore/album/h'+ref,a[0],String(a[1]),hindiLook(a[0]),'',asSong('h'+ref,a[0],'',a[1]))))],
+      (!prole||prole==='a')&&fa.length>0&&[E('h2',{text:fa.length===1?'One film acted in':`${fa.length} films acted in`}),E('div',{cls:fa.length>4?'slide':'sleeves'},fa.slice(0,40).map(filmTile))],
+      (!prole||prole==='d'||prole==='a')&&ot.length>0&&[E('h2',{text:'Films you have nothing from'}),E('div',{cls:'slide'},ot.slice(0,24).map(([ref,a])=>sleeve('#explore/album/h'+ref,a[0],String(a[1]),hindiLook(a[0]),'',asSong('h'+ref,a[0],'',a[1]))))],
       ...tickList([{h:'New to you',p:nw.length?'Tick what you want to keep.':'',l:nw,n:20},{h:'In your library',l:H,n:12,sort:1}]),
-      COVERS&&nw.length<20&&E('div',{},suggestBox({kind:'person',name:nm,role:main,have:H,nw})),
+      COVERS&&nw.length<20&&main!=='a'&&E('div',{},suggestBox({kind:'person',name:nm,role:main,have:H,nw})),
       pt?.words?.length>0&&[E('h2',{text:'Words to listen for'}),E('dl',{cls:'words'},pt.words.map(([w,m])=>E('div',{},E('dt',{text:w}),E('dd',{text:m}))))],
       pt?.tr?.length>0&&[E('h2',{text:'About'}),pt.tr.map(t=>E('p',{cls:'tri2',text:t}))],
-      co.m.size>1&&[E('h2',{text:'Music by'}),bars(top(co.m))],co.l.size>1&&[E('h2',{text:'Words by'}),bars(top(co.l))],co.s.size>2&&[E('h2',{text:main==='s'?'Sang with':'Sung by'}),bars(top(co.s))]].flat(9).filter(Boolean))};
+      co.m.size>1&&[E('h2',{text:'Music by'}),bars(top(co.m))],co.l.size>1&&[E('h2',{text:'Words by'}),bars(top(co.l))],co.s.size>2&&[E('h2',{text:main==='s'?'Sang with':main==='a'?'The voices in these films':'Sung by'}),bars(top(co.s))]].flat(9).filter(Boolean))};
   const yr=pi?poetYears(pi):pt?.yr?/^\d{4}$/.test(pt.yr)?'born '+pt.yr:pt.yr.replace('-',' to '):'',line=pi?.line||pt?.line||'';
   v.replaceChildren(head1(duoArt(nm,photo),{tall:1},backBtn(),sc&&sc[1]!=='en'&&E('p',{cls:'hin',lang:sc[1],dir:/^(ur|fa|ar)$/.test(sc[1])?'rtl':null,style:'font-family:'+(sc[1]==='ur'||sc[1]==='fa'?"'Noto Nastaliq Urdu','DecoType Nastaleeq Urdu UI',serif;line-height:1.9;font-size:clamp(34px,11vw,60px)":"'Kohinoor Devanagari','Noto Serif Devanagari',system-ui,serif;font-size:clamp(34px,11vw,60px)")+';text-align:left',text:sc[0]}),E('h1',{text:nm}),
       E('p',{cls:'facts2'},yr&&E('span',{text:yr[0].toUpperCase()+yr.slice(1)}),(pi?.g||pt?.where)&&E('span',{text:pi?.g||pt.where}),E('span',{text:have.length?`You keep ${fmt(have.length)}`:'None kept yet'}),pt?.tot>0&&E('span',{text:`${fmt(pt.tot)} in Hindi films`})),line&&E('p',{cls:'line',text:line}),acts),
@@ -1282,12 +1315,12 @@ let whoL=null, whoAt=-1;
 /* everybody named anywhere here: singers, composers, lyricists */
 function people(){
   if(whoL&&whoAt===mine.length)return whoL;const m=new Map(),put2=(n,r)=>{const k=akey(n);if(k.length<2)return;let x=m.get(k);if(!x)m.set(k,x={n:canon(n),k,f:fold1(n),c:0,w:0});x.c++;if(r)x.w++};
-  for(const s of by.values()){for(const n of names(s.a))put2(n);const c=cr(s);for(const n of pens(c.ly))put2(n,1);for(const n of c.mu)put2(n)}for(const n of DIRS.n)put2(n);
+  for(const s of by.values()){for(const n of names(s.a))put2(n);const c=cr(s);for(const n of pens(c.ly))put2(n,1);for(const n of c.mu)put2(n)}for(const n of DIRS.n)put2(n);for(const x of everyone().a.values())if(!actBoth(x.n)){const k='\u0001'+x.n;m.set(k,{n:x.n,k,f:fold1(x.n),c:x.c,w:0,act:1})}else put2(x.n);
   whoAt=mine.length;return whoL=[...m.values()];
 }
 /* the people a few letters may mean, those he keeps most of first */
 function whoLike(t,n=4){
-  const w=fold1(t),k=akey(t),LY=new Map();for(const [x,c] of ownL)LY.set(akey(x),(LY.get(akey(x))||0)+c);const kp=x=>Math.max(own.get(x.k)||0,LY.get(x.k)||0);
+  const w=fold1(t),k=akey(t),LY=new Map();for(const [x,c] of ownL)LY.set(akey(x),(LY.get(akey(x))||0)+c);const kp=x=>x.act?x.c:Math.max(own.get(x.k)||0,LY.get(x.k)||0);
   return people().filter(x=>x.f.includes(w)||k.length>3&&x.k.includes(k)).map(x=>[x,kp(x)]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,n);
 }
 function findSongs(t,n=60){
@@ -1307,9 +1340,9 @@ function seek(where='explore'){
     const ppl=people().filter(x=>x.f.includes(w)||k.length>3&&x.k.includes(k)).sort((a,b)=>(where==='people'?(b.w>0)-(a.w>0):0)||first(a.n)-first(b.n)||b.c-a.c).slice(0,where==='people'?14:6);
     const things=[...FEEL.filter(f=>hit(f[1])).map(f=>[f[1],'#explore/moods/'+f[0],'mood']),...GEN.filter(g=>hit(g.name)||hit(g.city||'')).map(g=>[g.name,'#explore/g/'+g.id,'genre']),...SUBS.filter(g=>hit(g.name)).map(g=>[g.name,'#explore/genre/'+g.id,'genre']),...Object.entries(CC).filter(([c,n])=>hit(n)&&GEN.some(g=>g.cc===c)).map(([c,n])=>[n,'#explore/world/'+c,'country'])].slice(0,6);
     const l=findSongs(t),wait2=E('p',{role:'status',text:COVERS?'Looking everywhere else…':''});
-    const LY=new Map();for(const [n,c] of ownL)LY.set(akey(n),(LY.get(akey(n))||0)+c);const kp=x=>Math.max(own.get(x.k)||0,LY.get(x.k)||0);
+    const LY=new Map();for(const [n,c] of ownL)LY.set(akey(n),(LY.get(akey(n))||0)+c);const kp=x=>x.act?x.c:Math.max(own.get(x.k)||0,LY.get(x.k)||0);
     const link1=(n,sub,href,pic)=>linkRow(n,sub,null,href,null,pic);
-    res.replaceChildren(...(ppl.length?[E('h2',{text:'People'}),E('ul',{cls:'rows'},ppl.map(x=>link1(x.n,[x.w&&'lyricist',kp(x)?`you keep ${fmt(kp(x))}`:'new to you'].filter(Boolean).join(', '),whoHref(x.n),man(x.n,x.w?'l':'s','th rnd'))))]:[]),
+    res.replaceChildren(...(ppl.length?[E('h2',{text:'People'}),E('ul',{cls:'rows'},ppl.map(x=>link1(x.n,[x.w&&'lyricist',x.act&&'actor',kp(x)?`you keep ${fmt(kp(x))}`:'new to you'].filter(Boolean).join(', '),whoHref(x.n,x.act?'a':''),man(x.n,x.act?'a':x.w?'l':'s','th rnd'))))]:[]),
       ...(things.length?[E('h2',{text:'Places to go'}),E('ul',{cls:'rows'},things.map(([n,h,s])=>link1(n,s,h)))]:[]),...tickList([{h:l.length?'Songs':'',l,n:12}]),wait2);
     if(!COVERS)return;await new Promise(z=>setTimeout(z,600));if(r!==run)return;const has=new Set(l.map(s=>akey(short(s.t))+akey(lead(s)))),o=await online(t);if(r!==run)return;
     if(!o){wait2.textContent='Could not search everywhere just now. Try again in a minute.';return}
@@ -1532,6 +1565,7 @@ function justAdded(){
    1. lyricists.json, which the GitHub workflow keeps filling
    2. a look at Wikipedia or MusicBrainz from this phone when a song is added
    a name typed in by hand always wins */
+const MCOL=/^(music|music by|music director(\(s\))?|music directors|composers?(\(s\))?|composed by)$/i;
 let AKEYS={}, autoL=get('jukebox.autoly',{}), aRun=null;
 const AFROM=new Map();
 const known1=n=>canon(poet(n)?.w||LCANON.get(akey(n))||n);
@@ -1560,12 +1594,13 @@ async function repoFile(name,ok){
 }
 async function readAuto(){
   readCanon();for(const [i,x] of Object.entries(autoL))if(x&&x[0])setAuto(i,x[0],x[1]);
-  if(!COVERS)return;const isO=x=>x&&typeof x==='object',[j,l,w,ap,spj,ytj,wh,hkj]=await Promise.all([repoFile('lyricists.json',j=>isO(j?.by)),repoFile('links.json',j=>isO(j?.dead)),repoFile('new.json',j=>Array.isArray(j?.by)),repoFile('apple.json',j=>isO(j?.by)),repoFile('spotify.json',j=>isO(j?.by)),repoFile('youtube.json',j=>isO(j?.by)),repoFile('whole.json',j=>isO(j?.by)),repoFile('hooks.json',j=>isO(j?.by))]);if(hkj)HOOK=hkj.by;if(ap)APPLE=ap.by;if(spj){for(const i in spj.by){const t=spj.by[i]?.[0];if(/^[A-Za-z0-9]{22}$/.test(t||''))SPX[i]??=t}YTX=isO(spj.yt)?{...spj.yt}:{}}if(ytj)for(const i in ytj.by)if(/^[\w-]{11}$/.test(ytj.by[i]||''))YTX[i]=ytj.by[i];for(const i in YTX){const s=by.get(i);if(s&&!s.v&&!s.w)s.v=YTX[i]}
+  localFacts();if(!COVERS)return;const isO=x=>x&&typeof x==='object',[j,l,w,ap,spj,ytj,wh,hkj,fj,pj]=await Promise.all([repoFile('lyricists.json',j=>isO(j?.by)),repoFile('links.json',j=>isO(j?.dead)),repoFile('new.json',j=>Array.isArray(j?.by)),repoFile('apple.json',j=>isO(j?.by)),repoFile('spotify.json',j=>isO(j?.by)),repoFile('youtube.json',j=>isO(j?.by)),repoFile('whole.json',j=>isO(j?.by)),repoFile('hooks.json',j=>isO(j?.by)),repoFile('facts.json',j=>isO(j?.films)||isO(j?.by)),repoFile('faces.json',j=>isO(j?.by))]);if(hkj)HOOK=hkj.by;if(ap)APPLE=ap.by;if(spj){for(const i in spj.by){const t=spj.by[i]?.[0];if(/^[A-Za-z0-9]{22}$/.test(t||''))SPX[i]??=t}YTX=isO(spj.yt)?{...spj.yt}:{}}if(ytj)for(const i in ytj.by)if(/^[\w-]{11}$/.test(ytj.by[i]||''))YTX[i]=ytj.by[i];for(const i in YTX){const s=by.get(i);if(s&&!s.v&&!s.w)s.v=YTX[i]}
   if(wh)joinWhole(wh);
+  if(pj)FACEJ=pj.by;const fnd=[];if(j?.mu||j?.yr){const o={};for(const i in j.mu||{})(o[i]??={}).u=j.mu[i];for(const i in j.yr||{})(o[i]??={}).y=j.yr[i];takeFacts({by:o});fnd.push(...Object.keys(o))}if(fj){const nf=Object.keys(fj.films||{});takeFacts(fj);fnd.push(...Object.keys(fj.by||{}));if(nf.length){const S=new Set(nf);for(const s of mine)if(S.has(filmKey(s)))fnd.push(s.id)}}localFacts();
   if(j){AKEYS=isO(j.keys)?j.keys:{};for(const [i,x] of Object.entries(j.by))if(Array.isArray(x))setAuto(i,x[0],x[1]);AFILE={n:Object.keys(j.by).length,at:j.at}}
   if(l){for(const [v,n] of Object.entries(l.dead))if(n===''||/^[\w-]{11}$/.test(n))LINK.set(v,n);if(LINK.size)for(const s of new Set([...by.values(),...LIB,...OLD]))mend(s)}
   if(w){for(const e of w.by)if(isO(e)&&Array.isArray(e.l)&&/^[slm]$/.test(e.r))newWeek.set(e.r+akey(String(e.n||'')),{at:+e.at||0,l:e.l.filter(r=>Array.isArray(r)&&r[0]&&r[1]&&/^\d{4}/.test(r[3]||'')).map(r=>r.map(x=>String(x??'')))});weekAt=Date.parse(w.at)||0}
-  byFilm();changed(1);if(/^(people|explore\/new)/.test(cur)||w&&(cur===''||cur==='listen'))show();
+  byFilm();changed(1);if(fnd.length)setTimeout(()=>sendFound((fj?.at||'')+'|'+(j?.at||''),fnd),9000);setTimeout(()=>fillIn(),15000);if(/^(people|explore\/new)/.test(cur)||w&&(cur===''||cur==='listen'))show();
 }
 let AFILE=null;
 /* the rest of an album, found by the workflow on Apple Music: it joins the library as songs added for him */
@@ -1590,9 +1625,9 @@ const WCOL=/^(lyrics?|lyrics by|lyricists?\s*(\(s\))?|lyric writer|writers?(\(s\
 function pageCredits(html){
   const d=new DOMParser().parseFromString(html,'text/html'),o=[];
   for(const t of d.querySelectorAll('table')){if(t.querySelector('table'))continue;const g=gridOf(t);
-    for(let h=0;h<Math.min(4,g.length);h++){const H=g[h].map(x=>x.replace(/\[.*?\]/g,'').replace(/\n/g,' ').trim());let ti=-1;for(const r of TCOL)if(ti<0)ti=H.findIndex(x=>r.test(x));if(ti<0)continue;const wi=H.findIndex((x,i)=>i!==ti&&WCOL.test(x));let all='';
-      if(wi<0){let e=t.previousElementSibling||t.parentElement?.previousElementSibling,b='';for(let k=0;e&&k<3&&e.tagName!=='TABLE';k++,e=e.previousElementSibling)b=cellText(e)+'\n'+b;const m=[...b.matchAll(/(?:lyrics?|words)\b[^.\n]{0,90}?\b(?:written|penned|authored|provided)\s+(?:entirely\s+)?by\s+([^.;\n]{2,70})/ig)].pop();if(m&&!/,|&|\band\b|\bwhile\b/.test(m[1]))all=person(m[1].replace(/\s+(for|in|with|who|which|except)\b.*/,''));if(!all)break}
-      for(const r of g.slice(h+1)){if(r.length<=Math.max(ti,wi))continue;const q=r[ti].match(/["“”]([^"“”]{2,90})["“”]/),n=(q?q[1]:r[ti].split('\n')[0]).trim(),w=all||person(r[wi]);if(n&&w&&!/^total/i.test(n))o.push([n,w])}break}}
+    for(let h=0;h<Math.min(4,g.length);h++){const H=g[h].map(x=>x.replace(/\[.*?\]/g,'').replace(/\n/g,' ').trim());let ti=-1;for(const r of TCOL)if(ti<0)ti=H.findIndex(x=>r.test(x));if(ti<0)continue;const wi=H.findIndex((x,i)=>i!==ti&&WCOL.test(x)),mi=H.findIndex((x,i)=>i!==ti&&MCOL.test(x));let all='';
+      if(wi<0){let e=t.previousElementSibling||t.parentElement?.previousElementSibling,b='';for(let k=0;e&&k<3&&e.tagName!=='TABLE';k++,e=e.previousElementSibling)b=cellText(e)+'\n'+b;const m=[...b.matchAll(/(?:lyrics?|words)\b[^.\n]{0,90}?\b(?:written|penned|authored|provided)\s+(?:entirely\s+)?by\s+([^.;\n]{2,70})/ig)].pop();if(m&&!/,|&|\band\b|\bwhile\b/.test(m[1]))all=person(m[1].replace(/\s+(for|in|with|who|which|except)\b.*/,''));if(!all&&mi<0)break}
+      for(const r of g.slice(h+1)){if(r.length<=Math.max(ti,wi))continue;const q=r[ti].match(/["“”]([^"“”]{2,90})["“”]/),n=(q?q[1]:r[ti].split('\n')[0]).trim(),w=all||(wi<0?'':person(r[wi])),u=mi<0||!r[mi]?[]:String(r[mi]).replace(/\[[^\]]*\]|\([^)]*\)/g,' ').split(/\n|,|;|&|\band\b/).map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x.length>1&&x.length<45);if(n&&(w||u.length)&&!/^total/i.test(n))o.push([n,w,u])}break}}
   return o;
 }
 const pageOf=async t=>{const j=await wapi({action:'parse',page:t,prop:'text',redirects:1,disableeditsection:1,disabletoc:1});return [j.parse?.title||t,j.parse?.text||'']};
@@ -1601,7 +1636,7 @@ async function askFilm(f,y,songs){
   const T=[f+' (soundtrack)',y&&`${f} (${y} film)`,f+' (film)',f].filter(Boolean),j=await wapi({action:'query',titles:T.join('|'),redirects:1}),q=j.query||{},mv=new Map([...(q.normalized||[]),...(q.redirects||[])].map(x=>[x.from,x.to])),ok=new Set((q.pages||[]).filter(p=>!p.missing&&!p.invalid).map(p=>p.title)),pages=[];
   for(let t of T){for(let k=0;k<3;k++)t=mv.get(t)||t;if(ok.delete(t))pages.push(t)}
   const more=async()=>{const s=await wapi({action:'query',list:'search',srsearch:`${f} ${y||''} film songs lyrics`,srlimit:4,srprop:''});return (s.query?.search||[]).map(x=>x.title).filter(t=>same1(t.replace(/\s*\(.*/,''),f)>=.82&&!pages.includes(t))};
-  const got=new Map(),go=async L=>{for(const t of L){if(got.size===songs.length)return;const z=t.match(/\(.*?\b((?:19|20)\d\d)\b/);if(z&&y&&Math.abs(z[1]-y)>2)continue;const [n,html]=await pageOf(t),c=pageCredits(html);for(const s of songs)if(!got.has(s.id)){const b=c.map(([a,w])=>[same1(short(s.t),a),w]).sort((p,q)=>q[0]-p[0])[0];if(b&&b[0]>=.8)got.set(s.id,[b[1],'Wikipedia: '+n])}}};
+  const got=new Map(),go=async L=>{for(const t of L){if(got.size===songs.length)return;const z=t.match(/\(.*?\b((?:19|20)\d\d)\b/);if(z&&y&&Math.abs(z[1]-y)>2)continue;const [n,html]=await pageOf(t),c=pageCredits(html);for(const s of songs)if(!got.has(s.id)){const b=c.map(([a,w,u])=>[same1(short(s.t),a),w,u]).sort((p,q)=>q[0]-p[0])[0];if(b&&b[0]>=.8)got.set(s.id,[b[1],'Wikipedia: '+n,b[2]])}}};
   await go(pages);if(got.size<songs.length)await go(await more());return got;
 }
 /* one stumble is not a no */
@@ -1609,25 +1644,31 @@ const again=async f=>{try{return await f()}catch{await slow(2500);return f()}};
 const slow=ms=>new Promise(r=>setTimeout(r,ms));let mbAt=0;
 const mb=async(p,q)=>{await slow(Math.max(0,mbAt+1150-Date.now()));mbAt=Date.now();return quick('https://musicbrainz.org/ws/2/'+p+'?fmt=json&'+new URLSearchParams(q),15000)};
 async function askSong(s){
-  const a=lead(s);if(!a)return null;const esc=x=>x.replace(/["\\]/g,' '),j=await mb('recording',{query:`recording:"${esc(short(s.t))}" AND artist:"${esc(a)}"`,limit:5}),eng=/^English/.test(place(s));let n=0;
+  const a=lead(s);if(!a)return null;const esc=x=>x.replace(/["\\]/g,' '),j=await mb('recording',{query:`recording:"${esc(short(s.t))}" AND artist:"${esc(a)}"`,limit:5}),eng=/^English/.test(place(s));let n=0,ly='',u=[],yr=0;
   for(const r of j.recordings||[]){if(same1(r.title,short(s.t))<.86||!shares([a],(r['artist-credit']||[]).map(c=>c.name||'').join(' ')))continue;if(++n>2)break;
-    const d=await mb('recording/'+r.id,{inc:'work-rels+work-level-rels+artist-rels'}),L=[...(d.relations||[]).flatMap(w=>w.work?.relations||[]),...(d.relations||[])];for(const k of ['lyricist',...(eng?['writer']:[])]){const x=L.find(x=>x.type===k&&x.artist),w=x&&person(x.artist.name);if(w)return [w,'MusicBrainz']}}
-  return null;
+    const d=await mb('recording/'+r.id,{inc:'work-rels+work-level-rels+artist-rels'}),L=[...(d.relations||[]).flatMap(w=>w.work?.relations||[]),...(d.relations||[])];for(const k of ['lyricist',...(eng?['writer']:[])]){const x=L.find(x=>x.type===k&&x.artist),w=x&&person(x.artist.name);if(w&&!ly)ly=w}
+    if(!u.length)u=[...new Set(L.filter(x=>x.type==='composer'&&x.artist).map(x=>x.artist.name))].slice(0,3);if(!yr)yr=+String(r['first-release-date']||'').slice(0,4)||0;if(ly&&u.length)break}
+  return ly||u.length||yr?[ly,'MusicBrainz',u,yr]:null;
 }
-/* looks up a list of songs, whole films first; say(how many found, how many looked at) */
-async function findWords(list,say){
+/* looks up a list of songs, whole films first; say(how many lyricists found, how many looked at), all(how many got anything) */
+async function findWords(list,say,all){
   if(!COVERS)return 0;while(aRun)await aRun.catch(()=>{});let done1;aRun=new Promise(r=>done1=r);
-  const was=new Set(TEN.map(p=>p.w));let hit=0,seen1=0,bad=0;const now=Date.now(),mark1=(s,x)=>{autoL[s.id]=x||[0,now];if(x){setAuto(s.id,x[0],x[1]);hit++}seen1++;say?.(hit,seen1)};
+  const was=new Set(TEN.map(p=>p.w)),got1=new Set();let hit=0,seen1=0,bad=0;const now=Date.now();
+  const mark1=(s,x)=>{const lk=lacks(s);autoF.t[s.id]=now;if(lk)autoL[s.id]=x&&x[0]?[x[0],x[1]]:[0,now];if(x){if(x[0]&&lk){setAuto(s.id,x[0],x[1]);hit++;got1.add(s.id)}const o={};if(x[2]?.length&&!cr(s).mu.length)o.u=x[2].join(', ');if(x[3]&&!yr1(s)&&okYear(s,x[3]))o.y=x[3];if(o.u||o.y){autoF.s[s.id]={...autoF.s[s.id],...o};got1.add(s.id)}}seen1++;say?.(hit,seen1)};
   try{
-    const G=new Map(),rest=[];for(const s of list){if(!lacks(s))continue;const f=albOf(s);if(f&&!SHOW.test(place(s))){const k=wkey(f)+(yr1(s)||'');if(!G.has(k))G.set(k,[f,+(yr1(s)||(fold[s.fo]?.[0].match(/\((\d{4})\)$/)||[])[1]||0),[]]);G.get(k)[2].push(s)}else rest.push(s)}
-    for(const [f,y,l] of G.values()){if(bad>2)break;try{const m=await again(()=>askFilm(f,y,l));for(const s of l){const x=m.get(s.id);if(x)mark1(s,x);else rest.push(s)}bad=0}catch{bad++}await slow(250)}
+    const G=new Map(),rest=[],FK=new Map();for(const s of list){const k=filmGap(s);if(k)(FK.get(k)||FK.set(k,[]).get(k)).push(s);if(!lacks(s)&&cr(s).mu.length&&yr1(s)){if(!k)continue;autoF.t[s.id]=now;continue}const f=albOf(s);if(f&&!SHOW.test(place(s))){const k=wkey(f)+(yr1(s)||'');if(!G.has(k))G.set(k,[f,+(yr1(s)||(fold[s.fo]?.[0].match(/\((\d{4})\)$/)||[])[1]||0),[]]);G.get(k)[2].push(s)}else rest.push(s)}
+    for(const [k,l] of FK){if(bad>2)break;try{const b=await again(()=>askFilmFacts(k));if(b){autoF.f[k]=b;takeFacts({films:{[k]:b}});for(const s of mine)if(filmKey(s)===k)got1.add(s.id)}bad=0}catch{bad++}await slow(250)}
+    bad=0;for(const [f,y,l] of G.values()){if(bad>2)break;try{const m=await again(()=>askFilm(f,y,l));for(const s of l){const x=m.get(s.id);if(x)mark1(s,x);else rest.push(s)}bad=0}catch{bad++}await slow(250)}
     bad=0;for(const s of rest){if(bad>2)break;try{mark1(s,await again(()=>askSong(s)));bad=0}catch{bad++}}
-  }finally{put('jukebox.autoly',autoL);aRun=null;done1()}
-  if(hit){changed(1);const n=TEN.find(p=>!was.has(p.w));if(n)toast(`${n.n} has ten of your songs now, and joins your lyricists`)}
-  return bad>2?-1:hit;
+  }finally{put('jukebox.autoly',autoL);saveF();localFacts();aRun=null;done1()}
+  /* what was found goes into the sheet as well */
+  if(got1.size){changed(1);if(GS.u)toSheet([...got1]);const n=hit&&TEN.find(p=>!was.has(p.w));if(n)toast(`${n.n} has ten of your songs now, and joins your lyricists`)}
+  all?.(got1.size);return bad>2?-1:hit;
 }
+/* a year from a list of recordings can be the year of a collection: it has to fit the other songs of the same singer */
+const okYear=(s,y)=>{const k=akey(lead(s)),L=mine.filter(x=>x!==s&&akey(lead(x))===k).map(yr1).filter(Boolean);return y>1920&&y<=new Date().getFullYear()+1&&(L.length?y<=Math.max(...L)+3:true)};
 /* every song that has just been added */
-const wantWords=ids=>{if(!COVERS||!ready.all)return;byFilm();const l=ids.map(i=>mine.find(s=>s.id===i)).filter(s=>s&&lacks(s)).slice(0,60);if(l.length)setTimeout(()=>findWords(l).catch(()=>{}),1500)};
+const wantWords=ids=>{if(!COVERS||!ready.all)return;byFilm();const l=ids.map(i=>mine.find(s=>s.id===i)).filter(s=>s&&anyGap(s)).slice(0,60);if(l.length)setTimeout(()=>findWords(l).catch(()=>{}),1500)};
 const triedAt=s=>autoL[s.id]&&!autoL[s.id][0]?autoL[s.id][1]:0;
 function lookButton(){
   if(!COVERS)return '';const st=E('p',{role:'status',cls:'note',style:'padding-top:0',text:AFILE?`${fmt(AFILE.n)} names came from your GitHub workflow.`:''}),b=E('button',{cls:'btn fill',type:'button',style:'width:100%;margin:16px 0 8px'},'Look up the next 30');
@@ -1914,15 +1955,15 @@ function toSheet(ids){for(const i of ids)TOSEND.add(i);put('jukebox.tosend',[...
 /* one song, the way the sheet keeps it */
 function sheetRow(id,M){
   const s=M.get(id);if(!s)return {id,st:'Removed'};const c=cr(s),n=notes.get(id)||{};
-  return {id,t:s.t,a:s.a,f:s.f||albOf(s),y:s.y||c.y||'',ly:c.ly||(c.trad?'Traditional':''),mu:(c.mu||[]).join(', '),m:MOODS[s.m]||'',g:GEN[gOf(s)]?.name||'',l:langOf(s),p:s.fo>=0?fpath(s.fo):'',th:(s.th||[]).map(t=>THEMES[t]).filter(Boolean).join(', '),n:playsOf(s)||'',s:n.s||'',nt:n.n||'',at:s.at||'',sp:s.sp||'',v:s.v||'',src:s.x?'Well known':'Yours',st:''};
+  return {id,t:s.t,a:s.a,f:s.f||albOf(s),y:s.y||c.y||'',ly:c.ly||(c.trad?'Traditional':NOLY.has(s.id)?'Instrumental':''),mu:(c.mu||[]).join(', '),m:MOODS[s.m]||'',g:GEN[gOf(s)]?.name||'',l:langOf(s),p:s.fo>=0?fpath(s.fo):'',th:(s.th||[]).map(t=>THEMES[t]).filter(Boolean).join(', '),n:playsOf(s)||'',s:n.s||'',nt:n.n||'',at:s.at||'',sp:s.sp||'',v:s.v||'',src:s.x?'Well known':'Yours',st:'',dr:dirOf(s).join(', '),ac:castOf(s).slice(0,5).join(', ')};
 }
 async function gs(q){const r=await fetch(GS.u,{method:'POST',body:JSON.stringify(q),credentials:'omit',redirect:'follow'});if(!r.ok)throw r.status;const j=await r.json();if(!j)throw 'no';const nv=typeof j.v==='number'?j.v:1;if(nv!==GS.v){GS.v=nv;saveGs()}if(!j.ok)throw j.why||'no';return j}
 /* the script in his account may be older than this app */
-const gsOld=()=>!!GS.u&&(GS.v||1)<3;
+const gsOld=()=>!!GS.u&&(GS.v||1)<4;
 async function pushSheet(loud){
   if(!GS.u||sending||!ready.all){sheetSay();return}if(!TOSEND.size){sheetSay();return}
   sending=1;gsNote='';sheetSay();let n=0;const M=new Map(mine.map(s=>[s.id,s]));
-  try{while(TOSEND.size){const ids=[...TOSEND].slice(0,250),rows=ids.map(i=>sheetRow(i,M)),j=await gs({op:'put',rows});ids.forEach(i=>TOSEND.delete(i));for(const r of rows){const o=SROW[r.id];if(o)Object.assign(o,r.st?{st:r.st}:{t:r.t,a:r.a,f:r.f,y:+r.y||0,ly:r.ly,m:MOODS.indexOf(r.m),p:r.p,s:+r.s||0,n:r.nt,v:r.v,sp:r.sp,st:''})}put('jukebox.sheetrows',SROW);put('jukebox.tosend',[...TOSEND]);n+=j.added||0;GS.at=Date.now();GS.n=j.total;saveGs();sheetSay()}
+  try{while(TOSEND.size){const ids=[...TOSEND].slice(0,250),rows=ids.map(i=>sheetRow(i,M)),j=await gs({op:'put',rows});ids.forEach(i=>TOSEND.delete(i));for(const r of rows){const o=SROW[r.id];if(o)Object.assign(o,r.st?{st:r.st}:{t:r.t,a:r.a,f:r.f,y:+r.y||0,ly:r.ly,mu:r.mu,m:MOODS.indexOf(r.m),p:r.p,s:+r.s||0,n:r.nt,v:r.v,sp:r.sp,st:''})}put('jukebox.sheetrows',SROW);put('jukebox.tosend',[...TOSEND]);n+=j.added||0;GS.at=Date.now();GS.n=j.total;saveGs();sheetSay()}
     const te=$('toast');if(n&&!loud&&!te.hidden&&te.lastElementChild.textContent==='Undo')te.firstElementChild.textContent=n===1?`In your library and in your sheet. ${fmt(GS.n)} songs.`:`${n} songs in your library and in your sheet. ${fmt(GS.n)} now.`;
     else if(loud||n)toast(n?`${howMany(n)} written to your sheet. It has ${fmt(GS.n)}.`:`Your sheet is up to date, with ${fmt(GS.n)} songs.`)}
   catch(e){gsNote=typeof e==='string'?e:'The sheet did not answer. The songs wait here and go in on the next try.';if(loud)toast(gsNote);clearTimeout(pushSheet.t);pushSheet.t=setTimeout(()=>pushSheet(),60000)}
@@ -1947,7 +1988,7 @@ async function readSheet(now1){
     if(!t||t.cols[21]?.label!=='Changed'){const h=await gviz('select * limit 1'),i=h.cols.findIndex(c=>c.label==='Changed');if(i<0)return;t=await gviz(`select * where ${colName(i)} > datetime '${SHEET0}'`)}
     const col={};t.cols.forEach((c,i)=>{const k=HEAD[c.label];if(k)col[k]=i});if(col.id==null)return;const o={};
     for(const r of t.rows){const g=k=>r.c[col[k]]?.v,id=g('id');if(!id)continue;const d=/^Date\((\d+),(\d+),(\d+)(?:,(\d+),(\d+),(\d+))?/.exec(String(g('at')||''));
-      o[id]={t:String(g('t')??''),a:String(g('a')??''),f:String(g('f')??''),y:+g('y')||0,ly:String(g('ly')??''),m:MOODS.indexOf(String(g('m')??'')),p:refile(String(g('p')??'')),h:String(g('th')??'').split(',').map(x=>THEMES.indexOf(x.trim())).filter(x=>x>=0),s:+g('s')||0,n:String(g('nt')??''),v:String(g('v')??''),sp:String(g('sp')??''),x:g('src')==='Well known'?1:0,st:String(g('st')??''),at:d?+new Date(+d[1],+d[2],+d[3],+d[4]||0,+d[5]||0,+d[6]||0):0}}
+      o[id]={t:String(g('t')??''),a:String(g('a')??''),f:String(g('f')??''),y:+g('y')||0,ly:String(g('ly')??''),mu:String(g('mu')??''),m:MOODS.indexOf(String(g('m')??'')),p:refile(String(g('p')??'')),h:String(g('th')??'').split(',').map(x=>THEMES.indexOf(x.trim())).filter(x=>x>=0),s:+g('s')||0,n:String(g('nt')??''),v:String(g('v')??''),sp:String(g('sp')??''),x:g('src')==='Well known'?1:0,st:String(g('st')??''),at:d?+new Date(+d[1],+d[2],+d[3],+d[4]||0,+d[5]||0,+d[6]||0):0}}
     const was=JSON.stringify(SROW);SROW=o;GS.r=Date.now();saveGs();if(JSON.stringify(o)!==was){put('jukebox.sheetrows',o);rebuild();changed(1);if(tab==='shuffle'&&!dlg.open&&!QU)drawShuffle()}sheetSay();
   }catch{}
 }
@@ -1972,7 +2013,7 @@ function drawSetup(v){
   const join=()=>{const x=u.value.trim();if(!execOk(x)){toast('That address should start with script.google.com and end with /exec');return}GS.u=x;saveGs();syncAll().then(()=>drawSetup(v))},conn=()=>{const x=id.value.trim();if(!/^[0-9a-f]{32}$/i.test(x)){toast('The Client ID is 32 letters and numbers');return}spLogin(x)};
   v.replaceChildren(E('div',{cls:'w setup'},E('a',{cls:'back',href:'#library',style:'margin-top:calc(8px + var(--sa))'},icon('back'),'Library'),E('h1',{style:'font-size:clamp(33px,9.400vw,50px)',text:'Set-up'}),E('p',{style:'margin-top:6px;color:var(--soft)',text:'Join the sheet once. After that everything happens by itself.'}),
     E('h2',{cls:'sub',text:'Your Google Sheet'}),E('p',{cls:'okl',text:GS.u?`Joined. ${GS.n?fmt(GS.n)+' songs in the sheet.':''}`:'Not joined yet.'}),
-    GS.u&&E('details',{open:gsOld()},E('summary',{text:gsOld()?'Your script has a newer version':'Update the script'}),E('p',{style:'color:var(--soft)',text:'The newer one can read a Spotify playlist for you.'}),E('ol',{cls:'steps3'},li('Copy the new script.',cp('Copy the script',()=>helper)),li('Open ',a('script.google.com','https://script.google.com/home'),' and tap the project you made. Select everything in it, delete it, paste, and tap the save icon.'),li('Tap Deploy, then Manage deployments. Tap the pencil. Under Version, choose New version. Tap Deploy.'),li('If Google asks, allow it again. The address stays the same, so nothing changes here.'))),
+    GS.u&&E('details',{open:gsOld()},E('summary',{text:gsOld()?'Your script has a newer version':'Update the script'}),E('p',{style:'color:var(--soft)',text:'The newer one reads a Spotify playlist for you, picks up songs you type into the sheet by hand, and fills in composers and years.'}),E('ol',{cls:'steps3'},li('Copy the new script.',cp('Copy the script',()=>helper)),li('Open ',a('script.google.com','https://script.google.com/home'),' and tap the project you made. Select everything in it, delete it, paste, and tap the save icon.'),li('Tap Deploy, then Manage deployments. Tap the pencil. Under Version, choose New version. Tap Deploy.'),li('If Google asks, allow it again. The address stays the same, so nothing changes here.'))),
     E('details',{open:!GS.u},E('summary',{text:GS.u?'Join it again from the start':'Show the steps'}),E('ol',{cls:'steps3'},li('Tap this button. It copies a small script that writes to your sheet and nothing else.',cp('Copy the script',()=>helper)),li('Open ',a('script.google.com/create','https://script.google.com/create'),'. Remove what is there, paste, and tap the save icon.'),li('Tap Deploy, then New deployment. Tap the gear and choose Web app. Execute as: Me. Who has access: Anyone. Tap Deploy.'),li('Google asks you to allow it. It is your own script, so choose Advanced, then Go to the project, then Allow.'),li('Tap the Web app address that appears. A page says your sheet is ready. Tap Connect my jukebox.')),E('label',{cls:'fld'},'Or paste the Web app address here',u),E('button',{cls:'btn fill',type:'button',style:'width:100%;margin-top:10px',onclick:join},'Join the sheet')),
     E('h2',{cls:'sub',text:'If you ever have Spotify Premium'}),E('p',{cls:'okl',text:spOn()?'Connected.':'Not needed. Your shuffle plays in YouTube Music, or here in the app. With Premium, Spotify could play it too.'}),
     E('details',{},E('summary',{text:'Show the steps'}),E('ol',{cls:'steps3'},li('Open ',a('Spotify’s developer page','https://developer.spotify.com/dashboard'),', log in, and tap Create app.'),li('Name and description: My jukebox. Paste this as the Redirect URI, and tap Add.',cp('Copy the Redirect URI',RED)),li('Tick Web API, agree to the terms, and save.'),li('Copy the Client ID it shows you, paste it below, and connect.')),E('label',{cls:'fld'},'Client ID',id),E('button',{cls:'btn fill',type:'button',style:'width:100%;margin-top:10px',onclick:conn},'Connect Spotify')),
@@ -2366,6 +2407,126 @@ function drawImport(v){
       gsOld()?E('p',{cls:'note'},'Your Google script has a newer version, which reads the link by itself. ',E('a',{href:'#library/setup',text:'See the steps'}),'. Until then a public relay reads it, and gets only the link.'):E('p',{cls:'note',text:GS.u?'Your own Google script reads the link. If it does not answer, a public relay does, and gets only the link.':'A public relay reads the link, because Spotify does not let other pages look inside. It gets only the link.'})));
   if(IMP?.text){q.value=IMP.text;const t=IMP.text;IMP=null;run(t)}
 }
+/* ================= what is known about each song, in one place =================
+   Every song goes through here, however it came in: added by hand, from a playlist, typed into the sheet, or with the files.
+   A blank is filled from, in this order: what he typed, the files, what the GitHub jobs found, what this phone looked up, a good guess for the mood. */
+let FACTS={}, LY1=new Map(), FILMX=new Map(), MU1=new Map(), YR1=new Map(), MD1=new Map(), MUW=new Map(), MOODW=new Map(), FACEJ={};
+let autoF=get('jukebox.autof',{f:{},s:{},t:{}});
+const saveF=()=>put('jukebox.autof',autoF);
+/* the film a song belongs to, the way the lists of films call it */
+const filmRoot=/^(Bollywood|Tamil|Telugu|Malayalam|Kannada|Bengali|Marathi|Punjabi)/;
+function filmKey(s){
+  if(s.fo>=0&&fold[s.fo]){const p=fpath(s.fo),n=fold[s.fo][0],r=filmRoot.exec(p)?.[1];if(r&&/\(\d{4}\)$/.test(n)&&!SHOW.test(p)&&!/^Marathi > Albums/.test(p))return r==='Bollywood'?n:r+'|'+n}
+  const p=s.fp?refile(s.fp):'',n=p.split(' > ').pop(),r=filmRoot.exec(p)?.[1];return r&&/\(\d{4}\)$/.test(n)&&!SHOW.test(p)?(r==='Bollywood'?n:r+'|'+n):'';
+}
+const castOf=s=>{const D=DIRS,al=cr0(s).al;let l=null;const k=filmKey(s);if(k)l=D.c?.[k];if(!l&&al>=0)l=D.x?.[al];if(l)return l.map(i=>D.an[i]);return k&&FILMX.get(k)?.a||[]};
+/* an actor who also sings, writes or directs has one page for all of it; the others have a page of their own, so nobody is mixed up with a singer of the same name */
+let BOTHS=null;
+const actBoth=n=>{if(!BOTHS)BOTHS=new Set((DIRS.both||[]).map(i=>DIRS.an[i]));return BOTHS.has(n)};
+
+/* composer and year, where the song itself does not say */
+function more1(s,c){
+  const w=MUW.get(s.id),u=w||(c.mu.length?null:MU1.get(s.id)||(()=>{if(!FILMX.size)return null;const k=filmKey(s),m=k&&FILMX.get(k)?.m;return m?.length===1?m:null})()),y=c.y||s.y?0:YR1.get(s.id);
+  return u||y?{...c,...(u?{mu:u}:{}),...(y?{y}:{})}:c;
+}
+const people1=x=>(Array.isArray(x)?x:String(x||'').split(',')).map(n=>canon(String(n).trim())).filter(n=>n&&n.length<60&&!NOBODY.test(n)).slice(0,5);
+function takeFacts(j){
+  if(!j||typeof j!=='object')return;
+  for(const [k,x] of Object.entries(j.films||{}))if(x&&typeof x==='object')FILMX.set(k,{d:people1(x.d),a:people1(x.a),m:people1(x.m)});
+  for(const [i,x] of Object.entries(j.by||{})){if(!x||typeof x!=='object')continue;if(x.u){const l=people1(x.u);if(l.length)MU1.set(i,l)}if(typeof x.l==='string'&&x.l){if(x.l==='Instrumental')NOLY.add(i);else LY1.set(i,one1(x.l))}if(+x.y>1900&&+x.y<2100)YR1.set(i,+x.y);if(Number.isInteger(x.m)&&x.m>=0&&x.m<MOODS.length)MD1.set(i,x.m)}
+}
+const localFacts=()=>takeFacts({films:autoF.f,by:autoF.s});
+
+/* ---------- the mood of a new song ----------
+   learnt from the songs that have one already: the words in its title, who sang, wrote and composed it, the film, the folder, the years */
+let MODEL=null;
+const SURE=[[/^Devotional/,10],[/^(Pakistani > )?Ghazals/,8],[/Sufi & Qawwali|Kabir/,7],[/^Patriotic/,13],[/^Instrumentals/,14],[/^Indian Classical/,9],[/Wedding/,11]];
+const mTok=s=>{const c=cr(s),p=s.fo>=0?fpath(s.fo):refile(s.fp||''),g=gOf(s),y=s.y||c.y,o=short(s.t).split(/[^0-9A-Za-z\u00c0-\u024f\u0900-\u0dff]+/).filter(w=>w.length>1).map(w=>['t'+akey(w),1]);
+  for(const n of names(s.a).slice(0,3))o.push(['s'+akey(n),.5]);for(const n of c.mu)o.push(['u'+akey(n),.3]);for(const n of pens(c.ly))if(n)o.push(['l'+akey(n),.3]);if(g>=0)o.push(['g'+g,.5]);o.push(['p'+p.split(' > ')[0],.3]);if(y)o.push(['y'+(y/10|0),.2]);if(/\(\d{4}\)$/.test(p))o.push(['f'+p,.6]);return o};
+function learnMoods(){
+  const c=new Map(),pr=Array(MOODS.length).fill(0);
+  for(const s of mine){if(!(s.m>=0)||s.mg)continue;pr[s.m]++;for(const [z] of mTok(s)){let q=c.get(z);if(!q)c.set(z,q=new Map());q.set(s.m,(q.get(s.m)||0)+1)}}
+  const N=pr.reduce((a,b)=>a+b,0);MODEL=N>200?{c,pr:pr.map(x=>Math.max(x,.5)/N)}:null;return MODEL;
+}
+function likelyMoods(s){
+  const p=s.fo>=0?fpath(s.fo):refile(s.fp||''),sure=SURE.find(([r])=>r.test(p))?.[1];if(NOLY.has(s.id))return [14,0,1];const M=MODEL||learnMoods();if(!M)return [];
+  const sc=M.pr.map(x=>Math.log(x));for(const [z,w] of mTok(s)){const q=M.c.get(z);if(!q)continue;let n=8;for(const v of q.values())n+=v;for(let m=0;m<sc.length;m++)sc[m]+=w*(Math.log(((q.get(m)||0)+8*M.pr[m])/n)-Math.log(M.pr[m]))}
+  if(sure!=null)sc[sure]+=9;return sc.map((v,m)=>[v,m]).sort((a,b)=>b[0]-a[0]).slice(0,3).map(x=>x[1]);
+}
+const GUESS=new Map();
+/* the last step of building the library: no song leaves without a mood, a year or a kind of music, as far as anything here can tell */
+function complete1(l){
+  const g=[];for(const s of l){const w=MOODW.get(s.id);if(w>=0){s.m=w;s.mg=0;continue}if(s.m>=0&&!s.mg)continue;const m=MD1.get(s.id);if(m>=0){s.m=m;s.mg=0}else g.push(s)}
+  if(!g.length||!ready.all||!GEN.length)return;
+  for(const s of g){if(/^(Podcasts|Unsorted)/.test(s.fo>=0?fpath(s.fo):''))continue;const k=s.id+'|'+s.fo+'|'+(cr(s).ly||'');let m=GUESS.get(k);if(m===undefined){mine=l;m=likelyMoods(s)[0]??-1;GUESS.set(k,m)}if(m>=0){s.m=m;s.mg=1}}
+}
+/* a kind of music for a song that came without one, by the shelf it stands on */
+const SHELFG=[[/^Tamil/,'tamil'],[/^Malayalam/,'malayalam'],[/^(Telugu|Kannada)/,'telkan'],[/^Marathi > Movies/,'marfilm'],[/^Marathi/,'bhavgeet'],[/^Bengali > Rabindra/,'tagore'],[/^Bengali/,'bangla'],[/^(Pakistani > )?Punjabi/,'punjab'],[/Coke Studio|^Music Shows/,'coke'],[/^(Pakistani > )?Ghazals/,'ghazal'],[/Sufi & Qawwali/,'qawwali'],[/^Pakistani/,'pakrock'],[/^Devotional/,'bhajan'],[/^Indian Classical/,'khayal'],[/^Poets/,'spoken'],[/^English/,'pop'],[/^Fusion/,'fusion'],[/Bhojpuri/,'purab'],[/Rajasthani/,'rajasthan'],[/Gujarati/,'gujarat'],[/Assamese/,'assam'],[/^Folk/,'punjab'],[/^Artists/,'indie'],[/^Series/,'indie']];
+const shelfGen=s=>{const p=s.fo>=0&&fold[s.fo]?fpath(s.fo):refile(s.fp||'');if(/^Bollywood/.test(p))return GID.get(era4(s.y||+(/\((\d{4})\)$/.exec(p)||[])[1]||2010));const x=SHELFG.find(([r])=>r.test(p));return x?GID.get(x[1])??-1:-1};
+
+/* ---------- a film's own page: who directed it, who is in it, whose music ---------- */
+function boxFacts(html){
+  const d=new DOMParser().parseFromString(html,'text/html'),t=d.querySelector('table.infobox');if(!t)return null;const o={d:[],a:[],m:[]};
+  const L=c=>{const e=c.cloneNode(true);e.querySelectorAll('sup,style,script').forEach(x=>x.remove());e.querySelectorAll('br,li').forEach(x=>x.before('\n'));return e.textContent.split(/\n|,|;/).map(x=>x.replace(/\[[^\]]*\]|\([^)]*\)/g,' ').replace(/\s+/g,' ').trim()).filter(x=>x.length>1&&x.length<45&&!/:$|^(score|songs?|background|and|see below)\b/i.test(x))};
+  for(const r of t.rows){const h=r.querySelector('th')?.textContent.trim().toLowerCase()||'',c=r.querySelector('td');if(!c)continue;if(/^directed by/.test(h))o.d=L(c).slice(0,3);else if(/^(starring|cast)/.test(h))o.a=L(c).slice(0,6);else if(/^music by/.test(h))o.m=L(c).slice(0,4)}
+  return o.d.length||o.a.length||o.m.length?o:null;
+}
+const splitK=k=>{const m=/^(?:(\w+)\|)?(.*?) \((\d{4})\)$/.exec(k);return m?{r:m[1]||'Bollywood',f:m[2],y:+m[3]}:null};
+const filmGap=s=>{const k=filmKey(s);if(!k||FILMX.has(k))return '';return dirOf(s).length&&castOf(s).length?'':k};
+const LANG9={Bollywood:'Hindi'};
+async function askFilmFacts(k){
+  const q=splitK(k);if(!q)return null;const T=[`${q.f} (${q.y} film)`,`${q.f} (${LANG9[q.r]||q.r} film)`,`${q.f} (film)`,q.f],j=await wapi({action:'query',titles:T.join('|'),redirects:1}),Q=j.query||{},mv=new Map([...(Q.normalized||[]),...(Q.redirects||[])].map(x=>[x.from,x.to])),ok=new Set((Q.pages||[]).filter(p=>!p.missing&&!p.invalid).map(p=>p.title));
+  for(let t of T){for(let i=0;i<3;i++)t=mv.get(t)||t;if(!ok.delete(t))continue;const [,h]=await pageOf(t),b=boxFacts(h);if(!b||!b.d.length&&!b.a.length)continue;if(!new RegExp('\\b('+(q.y-1)+'|'+q.y+'|'+(q.y+1)+')\\b').test(h.slice(0,60000)))continue;return b}
+  return null;
+}
+
+/* ---------- what is still blank ---------- */
+const FIELDS=[['ly','Lyricist'],['mu','Composer'],['m','Mood'],['y','Year'],['g','Genre'],['d','Director'],['a','Actors']];
+const isFilm1=s=>!!filmKey(s);
+const talky=s=>/^(Podcasts|Unsorted)/.test(s.fo>=0?fpath(s.fo):'');
+function blank1(s,k){
+  if(talky(s))return false;const c=cr(s);
+  if(k==='ly')return !c.ly&&!c.trad&&!NOLY.has(s.id);if(k==='mu')return !c.mu.length&&!c.trad;if(k==='m')return !(s.m>=0);if(k==='y')return !(s.y||c.y);if(k==='g')return gOf(s)<0;
+  if(!isFilm1(s))return false;return k==='d'?!dirOf(s).length:!castOf(s).length;
+}
+const blanks=k=>mine.filter(s=>blank1(s,k));
+function drawDetails(v){
+  const box=E('ul',{cls:'rows full1'}),st=E('p',{cls:'note',role:'status',style:'padding-top:0'}),b=E('button',{cls:'btn fill',type:'button',style:'width:100%;margin:16px 0 8px'},'Look up the next 20');
+  const fill=()=>{const talk=mine.filter(talky).length;box.replaceChildren(...FIELDS.map(([k,n])=>{const of=k==='d'||k==='a'?mine.filter(isFilm1).length:mine.length-talk,m=blanks(k).length,pc=of?Math.floor(100*(of-m)/of):100;
+    return E('li',{},E(m?'a':'div',{cls:'row',href:m?'#library/gap/'+k:null},E('span',{},E('b',{text:n}),E('span',{text:m?`${fmt(of-m)} of ${fmt(of)}${k==='d'||k==='a'?' film songs':''}`:k==='d'||k==='a'?'Every film song':'Every song'}),E('span',{cls:'mt1'},E('i',{style:`width:${pc}%`}))),E('i',{text:m?fmt(m):'100%'})))}))};
+  const g=mine.filter(s=>s.mg).length;
+  b.onclick=async()=>{b.disabled=true;const l=mine.filter(anyGap).sort((a,b)=>(autoF.t[a.id]||0)-(autoF.t[b.id]||0)||!!b.mine-!!a.mine).slice(0,20);let n=0;const r=await findWords(l,(h,k)=>{st.textContent=`Looked at ${k} of ${l.length}.`},x=>n=x).catch(()=>-1);
+    const t=r<0?'Wikipedia or MusicBrainz is not answering just now. Try again in a minute.':n?`Filled something in for ${n} of ${l.length}. Tap again for more.`:`Nothing new on these ${l.length}. Tap for the next ones.`;if(b.isConnected){st.textContent=t;b.disabled=false;fill()}};
+  fill();v.replaceChildren(E('div',{cls:'w setup'},E('a',{cls:'back',href:'#library',style:'margin-top:calc(8px + var(--sa))'},icon('back'),'Library'),E('h1',{style:'font-size:clamp(33px,9.400vw,50px)',text:'Song details'}),E('p',{style:'margin-top:6px;color:var(--soft)',text:'A song you add is completed by itself within a minute, and your sheet with it. Tap a line to see the songs still waiting.'}),box,COVERS&&b,COVERS&&st,
+    g>0&&E('p',{cls:'note',style:'padding-top:10px'},`${howMany(g)} ${g===1?'has a mood':'have moods'} the app guessed. Open a song, tap Folder, then Change the mood if one is wrong.`),E('p',{cls:'note',style:'padding-top:10px',text:'Your GitHub jobs go on looking for the rest.'})));
+}
+/* the mood, chosen by hand: the likeliest three first */
+function moodSheet(s){
+  const top=likelyMoods(s),L=[...new Set([...(s.m>=0?[s.m]:[]),...top])],R=MOODS.map((_,i)=>i).filter(i=>!L.includes(i)),b=i=>E('button',{type:'button','aria-pressed':String(i===s.m),onclick:()=>{write('mood','all','items',{[s.id]:i+1});dlg.close();changed(1);toast('Saved. Mood: '+MOODS[i])}},MOODS[i]);
+  sheet(E('h2',{text:'What mood is it?'}),E('p',{text:short(s.t)+(s.a?', '+s.a:'')}),E('p',{style:'color:var(--soft);margin-top:4px',text:s.m>=0?(s.mg?'The app guessed ':'Now ')+MOODS[s.m]+'.':'No mood yet.'}),E('h3',{text:'Most likely'}),E('div',{cls:'chips',style:'margin-top:8px'},L.map(b)),E('h3',{text:'All the others'}),E('div',{cls:'chips',style:'margin-top:8px'},R.map(b)));
+}
+
+/* ---------- filling in, quietly, whatever he added ---------- */
+const anyGap=s=>!talky(s)&&(blank1(s,'ly')||blank1(s,'mu')||blank1(s,'y')||!!filmGap(s));
+const wait2=36e5*24*10;
+let fillAt=0;
+/* a row typed into the sheet by hand has only a name: its film, year and folder come from the stores */
+async function placeTyped(){
+  let n=0;const did1=[];for(const id in SROW){const r=SROW[id];if(n>=12)break;if(r.p||r.st==='Removed'||!r.t||autoF.t['p'+id]>Date.now()-wait2)continue;n++;autoF.t['p'+id]=Date.now();
+    const l=await online(r.t+' '+(r.a||r.f||''))||[],h=l.find(x=>akey(short(x.t))===akey(short(r.t))&&(!r.a||shares(names(r.a),x.a)))||l.find(x=>alike(x.t,r.t)&&(!r.a||shares(names(r.a),x.a)));
+    const s={id,t:r.t,a:r.a||h?.a||'',f:r.f||h?.f||'',y:r.y||h?.y||0,m:-1,th:[],g:13,v:'',sp:r.sp||''};r.a||=s.a;r.f||=s.f;r.y||=s.y;r.p=h&&!r.f?h.fp:autoPath(s,'',r.f?r.f+' (Original Motion Picture Soundtrack)':'');put('jukebox.sheetrows',SROW);by.delete(id);rebuild();changed(1);toSheet([id]);did1.push(id)}
+  if(n)saveF();return did1;
+}
+async function fillIn(){
+  if(!COVERS||!ready.all||Date.now()-fillAt<6e4)return;fillAt=Date.now();
+  const T=new Set(await placeTyped().catch(()=>[]));
+  const l=mine.filter(s=>s.mine&&anyGap(s)&&!(autoF.t[s.id]>Date.now()-wait2)).sort((a,b)=>T.has(b.id)-T.has(a.id)||(b.at||0)-(a.at||0)).slice(0,30);
+  /* a few at a time, so that what is found is kept even when the app is closed halfway */
+  for(let i=0;i<l.length;i+=5)if(await findWords(l.slice(i,i+5)).catch(()=>-1)<0)break;
+  await faceAhead().catch(()=>{});
+}
+/* what the GitHub jobs found since the last visit goes into the sheet too */
+function sendFound(at,ids){if(!GS.u||!at||get('jukebox.factsat','')===at)return;put('jukebox.factsat',at);const l=[...new Set(ids)].filter(i=>kept(i)||ST.has(i));if(l.length)toSheet(l)}
 /* ================= Library ================= */
 let seg=get('jukebox.libseg','folders'), lq='', shown=60;
 const linkRow=(t,sub,n,href,f,pic)=>E('li',{},E(href?'a':'button',{cls:pic?'row pic':'row',href,type:href?null:'button',onclick:f},pic,E('span',{},E('b',{text:t}),sub&&E('span',{text:sub})),n!=null&&E('i',{text:typeof n==='number'?fmt(n):n})));
@@ -2439,7 +2600,7 @@ function drawLibrary(k,val){
   const v=$('v-library');
   if(k==='catch')return drawCatch(+val||0);
   if(k==='history')return drawHistory(v);
-  if(k==='setup')return drawSetup(v);
+  if(k==='setup')return drawSetup(v);if(k==='details'&&ready.all)return drawDetails(v);
   if(k==='playlist')return drawImport(v,val);
   if(k==='f'&&fold[val]&&ready.lib)return drawFolder(v,+val);
   if(k)return drawList(k,val);
@@ -2452,7 +2613,7 @@ function drawLibrary(k,val){
     if(!ready.lib){bd.replaceChildren(E('p',{cls:'note w',text:'Loading your songs…'}));return}
     if(lq.trim()){const w=fold1(lq.trim()).split(/\s+/),r=mine.filter(s=>{const h=fold1(s.t+' '+s.a+' '+(s.f||'')+' '+cr(s).ly+' '+cr(s).mu.join(' ')+' '+fpath(s.fo));return w.every(x=>h.includes(x))}),F=[...cnt.keys()].filter(i=>w.every(x=>fold1(fold[i][0]).includes(x))).sort((a,b)=>cnt.get(b)-cnt.get(a)).slice(0,6);
       const PP=ready.all?whoLike(lq.trim()):[];
-      bd.replaceChildren(E('div',{cls:'w'},PP.length>0&&[E('h2',{cls:'sub',style:'margin-top:14px',text:'People'}),E('ul',{cls:'rows'},PP.map(([x,c])=>linkRow(x.n,'',c,whoHref(x.n),null,man(x.n,x.w?'l':'s','th rnd'))))],F.length>0&&[E('h2',{cls:'sub',style:'margin-top:14px',text:'Folders'}),E('ul',{cls:'rows'},F.map(i=>linkRow(fold[i][0],fold[i][1]>=0?fpath(fold[i][1]).replace(/ > /g,' › '):'',cnt.get(i),'#library/f/'+i,null,foldPic(i))))],
+      bd.replaceChildren(E('div',{cls:'w'},PP.length>0&&[E('h2',{cls:'sub',style:'margin-top:14px',text:'People'}),E('ul',{cls:'rows'},PP.map(([x,c])=>linkRow(x.n,x.act?'Actor':'',c,whoHref(x.n,x.act?'a':''),null,man(x.n,x.act?'a':x.w?'l':'s','th rnd'))))],F.length>0&&[E('h2',{cls:'sub',style:'margin-top:14px',text:'Folders'}),E('ul',{cls:'rows'},F.map(i=>linkRow(fold[i][0],fold[i][1]>=0?fpath(fold[i][1]).replace(/ > /g,' › '):'',cnt.get(i),'#library/f/'+i,null,foldPic(i))))],
         E('h2',{cls:'sub',style:'margin-top:18px',text:r.length?howMany(r.length):'No song by that name yet'}),E('button',{cls:'btn',type:'button',style:'width:100%;margin:10px 0 4px',onclick:()=>addSheet({q:lq.trim()})},icon('plus'),`Find “${lq.trim().slice(0,28)}” and add it`),r.length>0&&songRows(r)));return}
     const sg=E('div',{cls:'w'},E('div',{cls:'seg',role:'group','aria-label':'Browse by'},[['folders','Folders'],['moods','Moods'],['genres','Genres']].map(([i,n])=>E('button',{type:'button','aria-pressed':String(seg===i),onclick:()=>{seg=i;put('jukebox.libseg',i);fill()}},n))));
     if(seg==='genres'){if(!GEN.length){bd.replaceChildren(sg,E('p',{cls:'note w',text:'One moment…'}));setTimeout(()=>bd.isConnected&&seg==='genres'&&fill(),900);return}
@@ -2471,7 +2632,7 @@ function tools(){
   return E('div',{},E('h2',{cls:'sub',text:'More'}),E('ul',{cls:'rows'},
     forYou().length>0&&linkRow('Songs I added for you','Whole albums, Coke Studio, instrumentals, thin languages',forYou().length,'#library/known'),picks.size&&linkRow('Added by you','',mine.filter(s=>s.mine).length,'#library/added'),st&&linkRow('Stars and notes','Your best first',st,'#library/stars'),later.size&&linkRow('Coming back later','Songs you gave time to',later.size,'#library/later'),skips.size&&linkRow('Set aside','Songs you marked Not for me',[...skips].filter(i=>!ST.has(i)).length,'#library/skipped'),LOST.length>0&&linkRow('Deleted songs','Put any of them back',LOST.length,'#library/deleted'),
     linkRow(hist?'Your Spotify history':'Bring in your Spotify history',hist?`${fmt(hist.plays)} plays, and ${fmt(hist.miss.filter(x=>!kept(x[5]||hid(x[0]+'|'+x[1]))).length)} songs you do not have yet`:'Finds what you played often and lost',null,'#library/history'),!set.caught&&linkRow('Catch up on songs since 2021','Once, year by year. Then this line goes away.',null,'#library/catch'),
-    COVERS&&linkRow('Songs without a lyricist','Look one up, type the name',noWords().length,'#library/nowords'),COVERS&&linkRow('Save as Excel',(n=>n?`${fmt(n)} ${n===1?'song':'songs'} added since the last file`:'Up to date with your library')(sinceXl()),null,null,saveXlsx),COVERS&&linkRow('Save a backup','Your additions, stars and notes in one file',null,null,saveBackup),COVERS&&linkRow('Bring back a backup','',null,null,openBackup),linkRow('Download a plain list','To move to another music app',null,null,saveCsv),COVERS&&linkRow('Set-up','Your Google Sheet',null,'#library/setup'),linkRow('Set up Alexa','',null,null,()=>alexaSheet(null))),E('p',{cls:'note',text:saved()+(COVERS?' Covers and photos come live from Spotify, Apple Music, Deezer, YouTube and Wikipedia.':'')}));
+    ready.all&&linkRow('Song details','What each song has, and what is still missing',null,'#library/details'),COVERS&&linkRow('Save as Excel',(n=>n?`${fmt(n)} ${n===1?'song':'songs'} added since the last file`:'Up to date with your library')(sinceXl()),null,null,saveXlsx),COVERS&&linkRow('Save a backup','Your additions, stars and notes in one file',null,null,saveBackup),COVERS&&linkRow('Bring back a backup','',null,null,openBackup),linkRow('Download a plain list','To move to another music app',null,null,saveCsv),COVERS&&linkRow('Set-up','Your Google Sheet',null,'#library/setup'),linkRow('Set up Alexa','',null,null,()=>alexaSheet(null))),E('p',{cls:'note',text:saved()+(COVERS?' Covers and photos come live from Spotify, Apple Music, Deezer, YouTube and Wikipedia.':'')}));
 }
 const days=t=>{const d=Math.ceil((t-Date.now())/864e5);return d<=0?'now':d===1?'tomorrow':'in '+d+' days'};
 const NOTHING_YET={added:'Nothing here yet. Every song you add from Listen, Explore or People shows up here.',stars:'No stars yet. Open any song you keep and tap a star. Four and five stars pull Listen towards songs like these.',deleted:'Nothing here. A song you delete waits here, in case you want it back.',
@@ -2484,8 +2645,8 @@ function drawFolder(v,i){
   const vague=VAGUE.test(name)&&!top,title=vague?name:bareF(name),over=vague||/ > /.test(p)?p.split(' > ').slice(0,-1):[],q=E('input',{cls:'find',type:'search',id:'ff',placeholder:'Find in '+title,'aria-label':'Find in '+title,autocomplete:'off',style:'margin-top:16px'});
   const path=over.length>0&&E('p',{cls:'path'},over.flatMap((n,j)=>[j?' › ':'',E('a',{href:'#library/f/'+nodeFor(over.slice(0,j+1).join(' > ')),text:n})]));
   const words=[E('h1',{text:title}),E('p',{cls:'facts2'},yearF(name)&&E('span',{text:yearF(name)}),E('span',{text:howMany(n1)}),sub.length>1&&E('span',{text:`${fmt(sub.length)} folders`})),top&&FDESC[name]&&E('p',{cls:'line',text:FDESC[name]}),listActs(vague?sayFold(p):title,list)],bk=E('a',{cls:'back',href:top?'#library':'#library/f/'+up},icon('back'),top?'Library':fold[up][0]);
-  const st1=stands(i),dir1=kind==='album'&&st1?dirOf(st1):[],tally=f=>{const m=new Map();if(kind==='album')for(const s of here)for(const n of f(cr(s)))bump(m,canon(n));return [...m].sort((a,b)=>b[1]-a[1]).map(x=>x[0])},wr=tally(c=>c.ly?names(c.ly):[]),co=tally(c=>c.mu);
-  if(dir1.length||wr.length||co.length)words.splice(2,0,E('p',{cls:'line',style:'margin-top:4px'},[dir1.length>0&&['A film by ',joined(dir1,n=>nameLink(n,'d')),'. '],wr.length>0&&['Words ',joined(wr.slice(0,3),n=>nameLink(n,'l')),wr.length>3?' and others. ':'. '],co.length>0&&['Music ',joined(co.slice(0,3),n=>nameLink(n,'c')),'.']].flat(9).filter(Boolean)));
+  const st1=stands(i),dir1=kind==='album'&&st1?dirOf(st1):[],cast1=kind==='album'&&st1?castOf(st1):[],tally=f=>{const m=new Map();if(kind==='album')for(const s of here)for(const n of f(cr(s)))bump(m,canon(n));return [...m].sort((a,b)=>b[1]-a[1]).map(x=>x[0])},wr=tally(c=>c.ly?names(c.ly):[]),co=tally(c=>c.mu);
+  if(dir1.length||cast1.length||wr.length||co.length)words.splice(2,0,E('p',{cls:'line',style:'margin-top:4px'},[dir1.length>0&&['A film by ',joined(dir1,n=>nameLink(n,'d')),'. '],cast1.length>0&&['With ',joined(cast1.slice(0,4),n=>nameLink(n,'a')),'. '],wr.length>0&&['Words ',joined(wr.slice(0,3),n=>nameLink(n,'l')),wr.length>3?' and others. ':'. '],co.length>0&&['Music ',joined(co.slice(0,3),n=>nameLink(n,'c')),'.']].flat(9).filter(Boolean)));
   /* on the page of a film its name need not stand under every song; who wrote each one does, when there were several */
   const main1=wr.length>1&&here.filter(s=>pens(cr(s).ly).some(n=>canon(n)===wr[0])).length>=here.length*.6?wr[0]:'';
   const mt=kind==='album'?s=>[s.a,wr.length>1&&cr(s).ly&&canon(cr(s).ly)!==main1?'words '+cr(s).ly:''].filter(Boolean).join(', '):null;
@@ -2515,6 +2676,7 @@ function drawList(k,val){
   else if(k==='deleted'){name='Deleted songs';list=LOST;lead1='Tick the ones you want back.'}
   else if(k==='themes'){name='Bollywood themes';up='#library/f/'+nodeFor('Instrumentals');back='Instrumentals';list=filmThemes();lead1='Each one also stays with its film.'}
   else if(k==='nowords'){name='Songs without a lyricist';list=noWords();lead1='New songs are looked up by themselves when you add them. For the rest, tap the button, or open a song and type the name.'}
+  else if(k==='gap'&&FIELDS.some(x=>x[0]===val)){name='Still missing: '+FIELDS.find(x=>x[0]===val)[1].toLowerCase();up='#library/details';back='Song details';list=blanks(val);if(val==='ly')k='nowords'}
   if(!name){location.hash='library';return}
   const own1=!/^(skipped|later|deleted)$/.test(k),find1=E('input',{cls:'find',type:'search',id:'ff',placeholder:'Find in '+name,'aria-label':'Find in '+name,autocomplete:'off',style:'margin-top:14px'});let sk=sortNow('songs','new');
   const base=own1&&k!=='added'&&k!=='stars'?sorted(list,sk):[...list],rows=list.length>0&&songRows(base,{lost:k==='deleted',right:k==='later'?s=>days(later.get(s.id).due):null});
@@ -2637,7 +2799,7 @@ function folderPick(on){
 function editSheet(s){
   const id=s.id,p=picks.get(id),cur=p?refile(p.p):moves.get(id)||place(s);
   sheet(E('h2',{text:s.t}),E('p',{style:'color:var(--soft)',text:'In '+cur.replace(/ > /g,' › ')}),folderPick(x=>{moveTo([id],x);dlg.close()}),
-    E('div',{cls:'two',style:'margin-top:20px'},COVERS&&E('button',{cls:'btn',type:'button',onclick:()=>wordsSheet(s)},cr(s).ly?'Change the lyricist':'Add the lyricist'),E('button',{cls:'btn',type:'button',style:'color:var(--bad)',onclick:()=>{dlg.close();dropSongs([id])}},icon('bin'),'Delete')));
+    E('div',{cls:'two',style:'margin-top:20px'},E('button',{cls:'btn',type:'button',onclick:()=>moodSheet(s)},s.m>=0?'Change the mood':'Add the mood'),COVERS&&E('button',{cls:'btn',type:'button',onclick:()=>wordsSheet(s)},cr(s).ly?'Change the lyricist':'Add the lyricist'),E('button',{cls:'btn',type:'button',style:'color:var(--bad)',onclick:()=>{dlg.close();dropSongs([id])}},icon('bin'),'Delete')));
 }
 const playlistSheet=(name,songs)=>toSpotify(name,songs);
 async function saveCsv(){
@@ -2689,7 +2851,7 @@ async function widen(){
   MORE=p.more.map((x,i)=>({k:'n/'+i,n:x[0],yr:'',where:'',line:'',tr:[],words:[],wth:[],ids:[],tot:x[3],co:x[5],si:x[6],w:N[x[4]]}));
   for(const x of [...MORE,...POETS]){PK.set(akey(x.w),x);PK.set(akey(x.n),x)}
   PEOPLE=dy.map(x=>{const q=x[1]?null:PK.get(akey(p.p.find(z=>z[0]===x[0])[1]));return {k:x[0],n:x[1]||q.n,b:x[2],by:x[3],d:x[4],dy:x[5],keys:[x[1]||q.n,...(q?[q.w]:[]),...x[6]].map(akey),line:x[7]}});
-  SCRIPT=nm;for(const k in SAME1)if(SCRIPT[k]&&!SCRIPT[SAME1[k]])SCRIPT[SAME1[k]]=SCRIPT[k];try{DIRS=await load('dir')}catch{}SHELF=sh2;WCL=cl;cl.forEach((c,i)=>c[6].forEach(id=>WOF.has(id)||WOF.set(id,i)));
+  SCRIPT=nm;for(const k in SAME1)if(SCRIPT[k]&&!SCRIPT[SAME1[k]])SCRIPT[SAME1[k]]=SCRIPT[k];try{DIRS=await load('dir');BOTHS=null}catch{}try{FACTS=await load('facts');takeFacts({by:FACTS})}catch{}SHELF=sh2;WCL=cl;cl.forEach((c,i)=>c[6].forEach(id=>WOF.has(id)||WOF.set(id,i)));
   VOX=vo.v;vo.v.forEach((x,i)=>x[3].forEach(([id])=>VOF.has(id)||VOF.set(id,i)));vo.g.forEach(g=>GUIDE.set(g[0],g));
   FEELS=await load('feel').catch(()=>({}));await readGuide();CHK=new Set(await load('check').catch(()=>[]));try{const f=await load('filled');for(const i in f)setAuto(i,f[i],'')}catch{}try{/* poets who were sung, from India and everywhere */for(const r of await load('poetry')){const o=reg({id:r[0],t:r[1],a:r[2],f:r[3],y:r[4],m:r[5],gi:GID.get(r[6]),th:[],g:13,v:r[7],sp:r[8],fp:r[9]});if(!cr(o).ly)o.c={...NONE,...(o.c||{}),ly:one1(r[10]),y:r[4]}}POETSUNG=await load('poetsung');for(const [n,yr,g,line] of await load('poetlines'))PINFO.set(akey(n),{n,yr,g,line})}catch{}
   countFeel();if(COVERS){HIST0=await load('hist').catch(()=>null);HEARD=await load('heard').catch(()=>({}));FIX=await load('fix').catch(()=>({}));SHEET0=await load('sheetAt').catch(()=>'')}ready.all=true;rebuild();buildMine();learnCovers();readAuto().catch(()=>{});readSheet(1).then(()=>pushSheet()).catch(()=>{});if(tab==='shuffle')show();

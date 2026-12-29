@@ -205,8 +205,18 @@ def one_writer(text):
     return '' if re.search(r',|&|\band\b|\bwhile\b', n) else person(re.sub(r'\s+(for|in|with|who|which|except)\b.*', '', n))
 
 
+MUSIC_COL = re.compile(r'^(music|music by|music director(\(s\))?|music directors|composers?(\(s\))?|composed by)$', re.I)
+TUNES = {}                  # the composers named on the page read last: song -> [names]
+
+
+def composers(cell):
+    l = [re.sub(r'\s+', ' ', x).strip() for x in re.split(r'\n|,|;|&|\band\b', re.sub(r'\[[^\]]*\]|\([^)]*\)', ' ', cell))]
+    return [x for x in l if 1 < len(x) < 45 and not NOBODY.match(x)][:4]
+
+
 def credits(html_text):
     """[(song, writer)] from the track lists on a page"""
+    TUNES.clear()
     p = Page()
     p.feed(html_text)
     out = []
@@ -218,13 +228,18 @@ def credits(html_text):
             if ti is None:
                 continue
             wi = next((i for i, x in enumerate(head) if WORDS_COL.match(x) and i != ti), None)
+            mi = next((i for i, x in enumerate(head) if MUSIC_COL.match(x) and i != ti), None)
             whole = one_writer(t['before'][-600:]) if wi is None else ''
-            if wi is None and not whole:
+            if wi is None and mi is None and not whole:
                 break
             for r in g[h + 1:]:
                 if len(r) <= ti or (wi is not None and len(r) <= wi):
                     continue
-                name, w = quoted(r[ti][1]), whole or person(r[wi][1])
+                name, w = quoted(r[ti][1]), whole or (person(r[wi][1]) if wi is not None else '')
+                if name and mi is not None and len(r) > mi and not re.match(r'^(total|total length)', name, re.I):
+                    u = composers(r[mi][1])
+                    if u:
+                        TUNES[key(name)] = u
                 if name and w and not re.match(r'^(total|total length)', name, re.I):
                     out.append((name, w))
             break
@@ -284,9 +299,14 @@ def film_pages(film, year, lang):
             yield x['title']
 
 
+MU, YR = {}, {}             # composers and years, by song
+HASLY, HASMU, HASYR = set(), set(), set()
+
+
 def film(name, year, lang, songs, found, keys):
     """songs = [(id, title)]"""
-    left, seen = dict(songs), set()
+    left, seen, need = {i: n for i, n in songs if i not in HASLY}, set(), {i: n for i, n in songs if i not in HASMU}
+    n1 = len(left)
     for t in film_pages(name, year, lang):
         if t in seen:
             continue
@@ -294,10 +314,15 @@ def film(name, year, lang, songs, found, keys):
         if y and year and abs(int(y[1]) - int(year)) > 2:
             continue
         seen.add(t)
-        if len(seen) > 5 or not left:
+        if len(seen) > 5 or not left and not [i for i in need if i not in MU]:
             break
         title, body = page_html(t)
         cr = credits(body)
+        # who composed each one, for the songs that do not say
+        for i, n in need.items():
+            b = max(((like(n, k), u) for k, u in TUNES.items()), default=(0, []), key=lambda z: z[0])
+            if b[0] >= .8 and i not in MU:
+                MU[i] = b[1]
         if not cr:
             continue
         hit = {}
@@ -314,7 +339,7 @@ def film(name, year, lang, songs, found, keys):
         fk = key(name)
         for n, w in cr:
             keys.setdefault(key(n) + '|' + fk, w)
-    return len(songs) - len(left)
+    return n1 - len(left)
 
 
 # ---------- songs that are not from a film ----------
@@ -322,9 +347,9 @@ def lucene(s):
     return re.sub(r'([+\-!(){}\[\]^"~*?:\\/&|])', r'\\\1', s)
 
 
-def musicbrainz(title, artist, english):
+def musicbrainz(title, artist, english, i=None):
     j = ask(MB + 'recording', {'query': 'recording:"%s" AND artist:"%s"' % (lucene(bare(title)), lucene(artist)), 'fmt': 'json', 'limit': 6}, 'mb') or {}
-    tried = 0
+    tried, best = 0, ''
     for r in j.get('recordings', []):
         who = ' '.join(c.get('name', '') for c in r.get('artist-credit', []) if isinstance(c, dict))
         if like(r.get('title', ''), title) < .86 or not (key(artist) in key(who) or like(who, artist) >= .85):
@@ -334,13 +359,32 @@ def musicbrainz(title, artist, english):
             break
         d = ask(MB + 'recording/' + r['id'], {'inc': 'work-rels+work-level-rels+artist-rels', 'fmt': 'json'}, 'mb') or {}
         rel = [x for w in d.get('relations', []) if w.get('work') for x in w['work'].get('relations', [])] + d.get('relations', [])
+        if i and i not in HASMU and i not in MU:
+            u = list(dict.fromkeys(x['artist'].get('name') for x in rel if x.get('type') == 'composer' and x.get('artist')))
+            u = [x for x in u if x and x != '[traditional]'][:3]
+            if u:
+                MU[i] = u
+        y = str(r.get('first-release-date') or '')[:4]
+        if i and i not in HASYR and i not in YR and y.isdigit() and fits_year(int(y), artist):
+            YR[i] = int(y)
+        if best or i in HASLY:
+            continue
         for kind in ('lyricist', 'librettist') + (('writer',) if english else ()):
             for x in rel:
                 if x.get('type') == kind and x.get('artist'):
                     w = person(x['artist'].get('name'))
-                    if w and w != '[traditional]':
-                        return w, 'MusicBrainz'
-    return '', ''
+                    if w and w != '[traditional]' and not best:
+                        best = w
+    return (best, 'MusicBrainz') if best else ('', '')
+
+
+YEARS = collections.defaultdict(list)
+
+
+def fits_year(y, artist):
+    """a recording can be listed under the year of a collection: it has to fit the other songs of the same singer"""
+    l = YEARS.get(key(artist))
+    return 1920 < y <= datetime.date.today().year + 1 and (not l or y <= max(l) + 3)
 
 
 def wiki_song(title, artist, english):
@@ -375,10 +419,16 @@ def with_sheet(rows):
             continue
         if x and (x.get('Words by') or '').strip():
             r[6] = True
+        if x and (x.get('Music by') or '').strip():
+            HASMU.add(r[0])
+        if x and (x.get('Year') or '').strip().isdigit():
+            r[4] = r[4] or int(x['Year'])
         out.append(r)
     for i, x in by.items():
         if (x.get('State') or '') != 'Removed':
             y = (x.get('Year') or '').strip()
+            if (x.get('Music by') or '').strip():
+                HASMU.add(i)
             out.append([i, x.get('Song') or '', x.get('Singer') or '', x.get('Film or album') or '', int(y) if y.isdigit() else 0, x.get('Folder') or '', bool((x.get('Words by') or '').strip()) or i in NOWORDS, False])
     print('The Google Sheet has %d songs, %d of them were not in the files' % (len(L), len(out) - len(rows) if len(out) > len(rows) else 0), flush=True)
     return out
@@ -402,12 +452,16 @@ def library():
     NOWORDS.update(no)
     has = lambda i: bool(i in cr and N[cr[i][2]])
     yr = lambda i: cr[i][3] if i in cr else 0
+    HASMU.update(r[0] for r in d['credits']['s'] if any(N[k] for k in r[4:]))
+    HASMU.update(i for i, x in (d.get('facts') or {}).items() if x.get('u'))
+    kept = {i for i, x in (d.get('facts') or {}).items() if x.get('l')}
+    HASMU.update(r[0] for r in (d.get('starter') or {}).get('s', []) if len(r) > 11 and r[11])
     for x in d['library']:
         rows.append([x[0], x[1], x[2] or '', x[3] or '', yr(x[0]), path(x[4]), has(x[0]) or x[0] in no, x[0] in chk])
     for p in d['mine'].get('picks', {}).values():
         for i, x in p['items'].items():
             if x:
-                rows.append([i, x['t'], x.get('a') or '', x.get('f') or '', x.get('y') or 0, x.get('p') or '', bool(x.get('l')) or has(i) or i in no, i in chk])
+                rows.append([i, x['t'], x.get('a') or '', x.get('f') or '', x.get('y') or 0, x.get('p') or '', bool(x.get('l')) or has(i) or i in no or i in kept, i in chk or i in kept])
     S = d.get('starter') or {'p': [], 's': []}
     for r in S['s']:
         rows.append([r[0], r[1], r[2], r[3], r[4], S['p'][r[5]], bool(N[r[9]]) or r[0] in no, r[0] in chk])
@@ -437,7 +491,21 @@ def main():
     found, keys, tried = dict(old.get('by', {})), dict(old.get('keys', {})), dict(old.get('tried', {}))
     today = datetime.date.today()
     fresh = lambda i: i in tried and (today - datetime.date.fromisoformat(tried[i])).days < AGAIN_AFTER
+    MU.update(old.get('mu', {}))
+    YR.update(old.get('yr', {}))
+    HASLY.update(r[0] for r in rows if (r[6] and not r[7]) or r[0] in found)
+    HASYR.update(r[0] for r in rows if r[4])
+    for r in rows:
+        if r[4]:
+            YEARS[key(r[2].split(',')[0])].append(int(r[4]))
+    # a song without a composer or a year is asked about too, after the ones without a lyricist
+    tried2 = dict(old.get('tried2', {}))
+    fresh2 = lambda i: i in tried2 and (today - datetime.date.fromisoformat(tried2[i])).days < AGAIN_AFTER
+    isfilm = lambda r: bool(re.search(r'\(\d{4}\)$', r[5]))
+    lack2 = lambda r: not re.match(r'Podcasts|Unsorted', r[5]) and (r[0] not in HASMU and r[0] not in MU or r[0] not in HASYR and r[0] not in YR and not isfilm(r))
     want = [r for r in rows if (not r[6] or r[7]) and r[0] not in found and not fresh(r[0])]
+    also = {r[0] for r in want}
+    want += [r for r in rows if r[0] not in also and lack2(r) and not fresh2(r[0]) and not fresh(r[0])]
     print('%d songs, %d to look up' % (len(rows), len(want)), flush=True)
     films, others = collections.OrderedDict(), []
     for r in want:
@@ -450,8 +518,8 @@ def main():
             others.append(r)
 
     def save():
-        OUT.write_text(json.dumps({'v': 1, 'at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'), 'by': found, 'keys': keys, 'tried': tried}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-    n0, done, trouble = len(found), 0, 0
+        OUT.write_text(json.dumps({'v': 1, 'at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'), 'by': found, 'keys': keys, 'tried': tried, 'mu': MU, 'yr': YR, 'tried2': tried2}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    n0, done, trouble, m0, y0 = len(found), 0, 0, len(MU), len(YR)
     try:
         for (f, y, lang), songs in films.items():
             if time.time() > STOP_AT:
@@ -466,14 +534,15 @@ def main():
                     raise
                 continue
             for i, _ in songs:
-                if i not in found:
+                tried2[i] = today.isoformat()
+                if i not in found and i not in HASLY:
                     tried[i] = today.isoformat()
             done += 1
             print('%s (%s): %d of %d' % (f, y, k, len(songs)), flush=True)
             if done % 25 == 0:
                 save()
         # the singles least likely to be known go last
-        order = lambda r: (0 if 'English' in r[5] else 1 if 'Artists' in r[5] else 2)
+        order = lambda r: (r[0] in HASLY, 0 if 'English' in r[5] else 1 if 'Artists' in r[5] else 2)
         trouble = 0
         for r in sorted(others, key=order):
             if time.time() > STOP_AT:
@@ -484,8 +553,9 @@ def main():
                 continue
             eng = 'English' in r[5]
             try:
-                w, src = musicbrainz(r[1], artist, eng)
-                if not w:
+                w, src = musicbrainz(r[1], artist, eng, r[0])
+                tried2[r[0]] = today.isoformat()
+                if not w and r[0] not in HASLY:
                     w, src = wiki_song(r[1], artist, eng)
                 trouble = 0
             except Busy as e:
@@ -497,7 +567,7 @@ def main():
             if w:
                 found[r[0]] = [w, src]
                 print('%s, %s: %s' % (r[1], artist, w), flush=True)
-            else:
+            elif r[0] not in HASLY:
                 tried[r[0]] = today.isoformat()
             done += 1
             if done % 25 == 0:
@@ -506,7 +576,7 @@ def main():
         print('Stopped early: %s. Run it again later and it carries on from here.' % e)
     save()
     left = sum(1 for r in rows if not r[6] and r[0] not in found)
-    line = 'Found %d new names (%d in all). %d songs still have none.' % (len(found) - n0, len(found), left)
+    line = 'Found %d new lyricists (%d in all). %d songs still have none. Also found %d composers and %d years.' % (len(found) - n0, len(found), left, len(MU) - m0, len(YR) - y0)
     print(line)
     print('Asked Wikipedia %d times, MusicBrainz %d times.' % (asked['wiki'], asked['mb']))
     if os.environ.get('GITHUB_STEP_SUMMARY'):
