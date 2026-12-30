@@ -2447,17 +2447,32 @@ function byOf(s,w=WAY1){
   if(w==='yt')return v?'yt':'app';if(w==='prem')return !noSp(s)?'sp':v?'yt':'app';
   return v&&!s.sp&&!appleHit(s)&&APNO.has(s.id)?'yt':'app';
 }
-const handTo=(s,w=WAY1)=>w==='apple'?(appleHit(s)||!s.sp||!APNO.has(s.id)?'apple':'spotify'):noSp(s)&&appleHit(s)?'apple':'spotify';
+const handTo=(s,w=WAY1)=>w==='apple'||w==='short'?(appleHit(s)||!s.sp||!APNO.has(s.id)?'apple':'spotify'):noSp(s)&&appleHit(s)?'apple':'spotify';
 const handUrl=(s,w=WAY1)=>link(s,handTo(s,w));
+/* Apple Music by way of the Shortcuts app: a shortcut named Jukebox gets the names, finds the songs and starts them */
+const SCN=25, scOk=s=>!!appleHit(s)||!APNO.has(s.id), scLine=s=>(short(s.t)+' '+lead(s)).replace(/\s+/g,' ').trim();
+const SCP=`Create a shortcut named "Jukebox". It receives text as input. Every line of the text is one song: its title and its singer.
+
+1. Split the Shortcut Input by new lines.
+2. Get the first line. Use "Search iTunes Store" to search for it: media type Music, songs, country India, result limit 1. Use "Play Music" to play the result, with shuffle off and repeat off.
+3. Repeat with each of the other lines, from the second to the last, in order: use "Search iTunes Store" the same way with that line. If it has a result, use "Add to Playing Next" (also called "Add to Up Next") to add it at the END of the queue, so that the order stays the same. If it has no result, skip that line.
+
+The songs are in the Apple Music catalog and may not be in my library, so do not use "Find Music". Do not ask me anything while it runs, do not show results, and do not stop if a song is not found. If there is only one line, just play that song.`;
+function goTo(u){location.href=u}
+function scSend(){
+  const l=[];let i=LN.at;for(;i<LN.l.length&&l.length<SCN;i++)if(scOk(LN.l[i]))l.push(LN.l[i]);LN.sent=i;LN.sn=l.length;
+  goTo('shortcuts://run-shortcut?name=Jukebox&input=text&text='+encodeURIComponent(l.map(scLine).join('\n')));
+}
+const scOn=()=>WAY1==='short'&&!!LN&&LN.by==='app'&&scOk(cur1());
 const cur1=()=>LN?.l[LN.at]||null;
 const posNow=()=>{const p=LP.st==='on'||LP.st==='away'?LP.pos+(Date.now()-LP.t)/1000:LP.pos;return LP.dur?Math.min(p,LP.dur):p};
 const setP=(st,pos)=>{LP.pos=pos??posNow();LP.t=Date.now();LP.st=st};
-const lnSave=()=>{if(lenNew){lenNew=0;put('jukebox.len',LENS)}put('jukebox.line',LN?{i:LN.l.map(s=>s.id),at:LN.at,n:LN.n,rep:LN.rep,mix:LN.mix,src:LN.src,pos:Math.round(posNow()),by:LN.by,st:LP.st,t:Date.now(),till:LN.l.indexOf(LN.till)}:null)};
+const lnSave=()=>{if(lenNew){lenNew=0;put('jukebox.len',LENS)}put('jukebox.line',LN?{i:LN.l.map(s=>s.id),at:LN.at,n:LN.n,rep:LN.rep,mix:LN.mix,src:LN.src,pos:Math.round(posNow()),by:LN.by,st:LP.st,t:Date.now(),till:LN.l.indexOf(LN.till),sent:LN.sent,sn:LN.sn}:null)};
 let lenNew=0;const lenIs=(s,n)=>{n=Math.round(n);if(n>0&&LENS[s.id]!==n){LENS[s.id]=n;lenNew=1}};
 /* the line is still there when the app is opened again */
 function lnBack(){
   if(WAY1==='prem'&&spOn())spPeek();const x=get('jukebox.line',null);if(LN||!x?.i?.length)return;const l=x.i.map(songNow),c=l[x.at],L=l.filter(Boolean);if(!c||!L.length)return;
-  LN={l:L,at:L.indexOf(c),n:x.n||'',rep:x.rep||'',mix:x.mix||0,src:x.src||null,by:WAY1?byOf(c):''};LP={st:x.st==='end'?'end':LN.by==='app'?(x.st==='away'&&Date.now()-x.t<36e5?'away':'ask'):'off',pos:x.pos||0,dur:LENS[c.id]||0,t:LN.by==='app'&&x.t||Date.now(),note:'',cold:1};if(LN.by==='sp'&&l[x.till])LN.till=l[x.till];
+  LN={l:L,at:L.indexOf(c),n:x.n||'',rep:x.rep||'',mix:x.mix||0,src:x.src||null,by:WAY1?byOf(c):'',sent:x.sent,sn:x.sn};LP={st:x.st==='end'?'end':LN.by==='app'?(x.st==='away'&&Date.now()-x.t<36e5?'away':'ask'):'off',pos:x.pos||0,dur:LENS[c.id]||0,t:LN.by==='app'&&x.t||Date.now(),note:'',cold:1};if(LN.by==='sp'&&l[x.till])LN.till=l[x.till];
   lnDraw();
 }
 const pageName=()=>{const h=$('v-'+tab)?.querySelector('h1');return h&&!/^(listen|shuffle|explore|library|people|\d)/i.test(h.textContent)?h.textContent.trim().slice(0,60):''};
@@ -2501,6 +2516,7 @@ function lnNow(e,pos=0){
   if(b!=='sp'&&WAY1==='prem'&&spOn()&&spUp&&was==='on')spApi('PUT','/me/player/pause').catch(()=>{});
   if(b==='app'){
     if(!e||e.defaultPrevented)LP.st='ask';
+    else if(WAY1==='short'&&scOk(s)){e.preventDefault();LP.st='away';scSend()}
     else{LP.st='away';lenOf(s).then(n=>{if(n&&cur1()===s){LP.dur=n;lnDraw()}})}
   }else if(b==='sp'){
     if(!spOn()){e?.preventDefault();LP.st='off';LP.note='Spotify is not connected yet.';lnDraw();location.hash='library/setup/spotify';return}
@@ -2670,6 +2686,7 @@ function ytPlay(s,pos=0){
 const WAYT={prem:['Spotify, steered from here','Play, pause and next stay in this app. The whole list goes on with the phone locked, on the phone or on your Echo, without ads. Spotify allows this only with Premium.'],
   free:['Spotify, the free one','A tap opens the song in the Spotify app, and it plays on with the phone locked. Come back and tap Next for the one after it. Spotify adds its own ads, and lets you pick songs only for a part of each day. After that it shuffles.'],
   apple:['Apple Music','The same with the Music app: a tap opens the song, Next opens the one after it. It needs a subscription there.'],
+  short:['Apple Music, by itself',`One tap starts the song and the ${SCN-1} after it in Apple Music, and they go on with the phone locked. It needs a shortcut named Jukebox on your iPhone, made once.`],
   yt:['YouTube, inside this app','One song after another by itself, as long as this page is open. YouTube decides about the ads, and it stops when the phone is locked.']};
 function waySheet(go){
   const s=go||LN&&!LN.by?cur1():null;
@@ -2677,6 +2694,7 @@ function waySheet(go){
   sheet(E('h2',{text:s?'Where should your songs play?':'Where your songs play'}),E('div',{cls:'wayl'},Object.entries(WAYT).map(([w,[t,p]])=>{
       const need=w==='prem'&&!spOn(),app=s&&!need&&byOf(s,w)==='app',a=E(app?'a':'button',{...(app?{href:handUrl(s,w),...out}:{type:'button'}),cls:w===WAY1?'on':'','aria-pressed':app?null:String(w===WAY1)},E('b',{text:t}),E('span',{text:p}),need&&E('i',{text:'Connect it once in Set-up'}));
       a.onclick=e=>{if(need){dlg.close();location.hash='library/setup/spotify';return}pick(w,e)};return a})),
+    E('button',{cls:'btn',type:'button',style:'width:100%;margin-top:12px',onclick:async()=>{try{await navigator.clipboard.writeText(SCP);toast('Copied. Paste it where Shortcuts asks you to describe one.')}catch{toast('It could not be copied. Try once more.')}}},'Copy the prompt for the shortcut'),
     E('p',{cls:'note',style:'padding-bottom:0',text:'A song that is not on Spotify or Apple Music plays here, from YouTube. You can change this any time under the song that plays.'}));
 }
 /* on the phone, on the Echo, on the laptop */
@@ -2690,6 +2708,7 @@ async function whereSheet(){
 const mmss=t=>{t=Math.max(0,Math.floor(t||0));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
 function lnSay(){
   const s=cur1(),b=LN.by,st=LP.st,app=b==='app'?ON[handTo(s)]:'';if(LP.note)return LP.note;if(st==='end')return 'That was the last song of the line.';if(!WAY1)return 'Choose where your songs should play.';
+  if(b==='app'&&scOn())return st==='away'?(LN.sn>1?`Apple Music gets this song and the ${LN.sn-1} after it.`:'Apple Music gets this song.')+' Use its own next button, or the lock screen.':'Tap Play. The shortcut starts it in Apple Music, and the next songs follow.';
   if(b==='app'){const f=handTo(s)==='apple'?!appleHit(s):!s.sp;return st==='away'?posNow()>=(LP.dur||900)?'It should be over by now.':f?`${app} shows its search: tap the first song there. Come back here for the next one.`:`Playing in ${app}. Come back here for the next one.`:`Tap Play to open it in ${app}.`+(f?` ${app} shows its search for this one: tap the first song there.`:'')}
   if(b==='yt')return st==='load'?YTL?.ever?'Starting…':'Starting… If nothing happens, tap the picture once.':'From YouTube, as long as this page is open.';
   return st==='load'?'Starting Spotify…':st==='wake'?'Spotify is opening. Come back here, and the whole line follows.':st==='sleep'||!spAwake()?'Spotify is asleep. Tap Play to open it, then come back here.':st==='on'?'Playing in Spotify':'Paused';
@@ -2735,7 +2754,7 @@ function drawLine(){
   c.className=app?'app':'';
   c.replaceChildren(...(app?[E('div',{cls:'nline'},E('i',{id:'nfill'})),E('p',{cls:'nst',role:'status',text:lnSay()}),
       st==='away'&&nx!=null?ctl('go wide',[E('span',{},E('small',{text:'Next'}),short(LN.l[nx].t))],'Next: '+short(LN.l[nx].t),nx,e=>lnGo(1,e)):ctl('go wide',[gly('play'),st==='end'?'From the beginning':'Play in '+ON[handTo(s)]],'Play',st==='end'?0:LN.at,lnToggle),
-      E('div',{cls:'two'},LN.at>0?ctl('btn','One back','Previous song',pv,e=>lnGo(-1,e)):'',st==='away'?ctl('btn','Open it again','Open it again',LN.at,e=>lnNow(e)):nx!=null&&st!=='end'?ctl('btn','Skip it','Next song',nx,e=>lnGo(1,e)):'')]
+      E('div',{cls:'two'},LN.at>0?ctl('btn','One back','Previous song',pv,e=>lnGo(-1,e)):'',scOn()&&st==='away'&&LN.sent<LN.l.length?ctl('btn','The next '+Math.min(SCN,LN.l.length-LN.sent),'Send the next songs',LN.sent,e=>{LN.at=LN.sent;lnNow(e)}):st==='away'?ctl('btn','Open it again','Open it again',LN.at,e=>lnNow(e)):nx!=null&&st!=='end'?ctl('btn','Skip it','Next song',nx,e=>lnGo(1,e)):'')]
     :[E('div',{cls:'nseek'},(()=>{const r=E('input',{type:'range',id:'nr',min:0,max:Math.max(1,Math.round(LP.dur)),step:1,value:Math.round(posNow()),'aria-label':'Place in the song',disabled:!LP.dur||!/^(on|off)$/.test(st)||!!LP.cold});r.oninput=()=>{r.hold=1;$('nt0').textContent=mmss(+r.value);r.style.setProperty('--p',r.value/r.max*100+'%')};r.onchange=()=>{r.hold=0;lnSeek(+r.value)};return r})(),E('span',{id:'nt0'}),E('span',{id:'nt1'})),
       E('div',{cls:'nbtn'},E('button',{type:'button',cls:LN.mix?'on':'','aria-pressed':String(!!LN.mix),'aria-label':'Mix the songs to come',onclick:lnMix},icon('shuf')),ctl('',gly('prev'),'Previous song',pv,e=>lnGo(-1,e)),playC('m'+(st==='load'||st==='wake'?' wait':'')),ctl(nx==null?'dim':'',gly('next'),'Next song',nx,e=>lnGo(1,e)),E('button',{type:'button',cls:LN.rep?'on':'','aria-label':LN.rep==='one'?'This song over and over':LN.rep?'The whole line over and over':'Plays through once',onclick:lnRep},icon('rep'),LN.rep==='one'&&E('em',{text:'1'}))),
       E('p',{cls:'nst',role:'status',text:lnSay()})]),where);
