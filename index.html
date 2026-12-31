@@ -50,6 +50,7 @@ a.btn:not([href]){opacity:.5}
 .chips button,.chips a{min-height:44px;padding:0 16px;border-radius:99px;background:rgba(244,238,225,.09);font-weight:600;font-size:15.5px;display:inline-flex;align-items:center;gap:7px;text-decoration:none}
 .chips.run{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-20px;padding-inline:20px}.chips.run::-webkit-scrollbar{display:none}.chips.run>*{flex:none}
 .chips [aria-pressed=true]{background:var(--text);color:var(--bg)}
+.chips.narrow{padding-block:14px 4px}.chips.narrow i{font-style:normal;font-weight:400;font-size:14px;opacity:.72}.chips .nth{font-style:normal;font-size:13px;line-height:21px;width:21px;height:21px;border-radius:50%;background:var(--bg);color:var(--text);text-align:center}
 .seg,.sg3{display:flex;gap:4px;padding:4px;border-radius:99px;background:rgba(244,238,225,.08);margin-block:12px}
 .seg button,.sg3 button{flex:1 1 auto;min-height:44px;padding:0 8px;border-radius:99px;font-weight:600;font-size:15.5px;text-align:center;color:var(--soft);line-height:1.1}
 .seg [aria-pressed=true],.sg3 [aria-pressed=true]{background:var(--text);color:var(--bg)}
@@ -377,7 +378,7 @@ ol.st{margin:12px 0;padding-left:22px}ol.st li{padding-left:4px;margin-bottom:12
 <div id="toast" role="status" hidden><span></span><button type="button"></button></div>
 <dialog id="dlg"><div id="sh"></div></dialog>
 <script>window.__bad="";addEventListener("error",e=>{if(e.target&&e.target.tagName==="SCRIPT")window.__bad="app.js did not load";else if(e.message&&!window.__bad)window.__bad=e.message+" ("+(e.lineno||0)+")";setTimeout(window.__say,50)},true);addEventListener("unhandledrejection",e=>{window.__bad=window.__bad||String(e.reason&&e.reason.message||e.reason)});window.__say=()=>{const v=document.getElementById("v-listen");if(v&&!v.textContent.trim()&&!location.hash.slice(1).replace("listen","")){const p=document.createElement("p");p.style.cssText="color:#fff;padding:60px 20px;font-size:18px;line-height:1.5";p.textContent=window.__bad?"The app could not start. Please send this line to Claude: "+window.__bad:"Still loading. If this stays, check your connection and open the page again.";v.replaceChildren(p)}};setTimeout(window.__say,8000)</script>
-<script>window.PACKED=1;window.NB=15659;window.BUILD="40e961d9"</script>
-<script src="app.js?v=1b5be414"></script>
+<script>window.PACKED=1;window.NB=15659;window.BUILD="c7f9e9a0"</script>
+<script src="app.js?v=c74adbeb"></script>
 </body>
 </html>
